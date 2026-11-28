@@ -3,6 +3,7 @@
 services:
   plex:
     image: lscr.io/linuxserver/plex
+    container_name: plex   # the autoheal service below restarts this name
     # ...your existing plex config...
 
   plex-check:
@@ -22,6 +23,30 @@ services:
       timeout: 2m          # must exceed TIMEOUT (15s) x items checked
       retries: 2           # tolerate one transient failure
       start_period: 3m     # Plex start / first scan
+
+  # Restarts Plex when plex-check is unhealthy. (willfarrell/autoheal can't be used:
+  # it restarts the unhealthy container itself, which here is plex-check, not Plex.)
+  # SECURITY: the Docker socket is root-equivalent on the host.
+  plex-autoheal:
+    image: docker:cli
+    restart: unless-stopped
+    depends_on: [plex-check]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      COOLDOWN: 900   # seconds; > check interval x retries, stops a restart loop while Plex warms up
+    command:
+      - sh
+      - -c
+      - |
+        while sleep 60; do
+          [ "$$(docker inspect -f '{{.State.Health.Status}}' plex-check)" = unhealthy ] || continue
+          s=$$(docker inspect -f '{{.State.StartedAt}}' plex)
+          up=$$(( $$(date +%s) - $$(date -u -D '%Y-%m-%dT%H:%M:%S' -d "$${s%%.*}" +%s) ))
+          [ "$$up" -gt "$$COOLDOWN" ] || continue
+          echo "plex-check unhealthy, plex up $${up}s: restarting plex"
+          docker restart plex
+        done
 
 volumes:
   promtext:
