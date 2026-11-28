@@ -31,7 +31,7 @@ services:
     image: docker:cli
     restart: unless-stopped
     depends_on: [plex-check, docker-proxy]
-    networks: [autoheal]
+    networks: [autoheal, default]   # default = internet access for the webhook
     volumes:
       - autoheal-state:/state   # restart timestamps survive recreation
     environment:
