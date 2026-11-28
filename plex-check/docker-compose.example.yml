@@ -37,15 +37,16 @@ services:
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
       WEBHOOK_URL: ${WEBHOOK_URL:-}   # optional; sent once when the cap is hit (Slack/Mattermost/Discord-style JSON)
+      DRY_RUN: ${DRY_RUN:-0}   # 1 = log what it would do, never restart (try this first)
       MAX_RESTARTS: 3   # per rolling 24h; then it stops and leaves Plex alone
       COOLDOWN: 900   # seconds; > check interval x retries, stops a restart loop while Plex warms up
     command:
       - sh
       - -c
       - |
-        touch /state/restarts; capped=
+        touch /state/restarts; capped=; dryseen=
         while sleep 60; do
-          [ "$$(docker inspect -f '{{.State.Health.Status}}' plex-check)" = unhealthy ] || { capped=; continue; }
+          [ "$$(docker inspect -f '{{.State.Health.Status}}' plex-check)" = unhealthy ] || { capped=; dryseen=; continue; }
           s=$$(docker inspect -f '{{.State.StartedAt}}' plex)
           up=$$(( $$(date +%s) - $$(date -u -D '%Y-%m-%dT%H:%M:%S' -d "$${s%%.*}" +%s) ))
           [ "$$up" -gt "$$COOLDOWN" ] || continue
@@ -61,6 +62,10 @@ services:
               fi
             fi
             capped=1; continue
+          fi
+          if [ "$$DRY_RUN" = 1 ]; then
+            [ -n "$$dryseen" ] || echo "DRY RUN: plex-check unhealthy, plex up $${up}s: would restart plex"
+            dryseen=1; continue
           fi
           echo $$now >> /state/restarts
           echo "plex-check unhealthy, plex up $${up}s: restarting plex"
