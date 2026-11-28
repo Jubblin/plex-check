@@ -16,7 +16,7 @@ plex-check.sh ──► Plex API: reach → token → per library: list, file ex
 ```
 
 - **One-off:** `docker run --rm --network <net> -e PLEX_URL=... -e PLEX_TOKEN=... plex-check [--all] [--json]`
-- **Continuous:** copy `plex-check/docker-compose.example.yml` and set `PLEX_TOKEN` (and optionally `WEBHOOK_URL`).
+- **Continuous:** copy `plex-check/docker-compose.example.yml` and set `PLEX_TOKEN` (and optionally `WEBHOOK_URL`). Add `--profile autoheal` to also run the auto-restart (opt-in; try `DRY_RUN=1` first).
 - **Reproduce a failure:** every run prints its `seed`; rerun with `SEED=<n>`.
 
 Details and limits: [plex-check/README.md](plex-check/README.md). None of this has been run against a live Plex server yet.

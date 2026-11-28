@@ -29,6 +29,7 @@ services:
   # Talks to Docker through docker-proxy (below) instead of the raw socket.
   plex-autoheal:
     image: docker:cli
+    profiles: [autoheal]   # opt-in: docker compose --profile autoheal up -d
     restart: unless-stopped
     depends_on: [plex-check, docker-proxy]
     networks: [autoheal, default]   # default = internet access for the webhook
@@ -78,6 +79,7 @@ services:
   # Restart permission is not per-container: it can restart any container, but cannot take over the host.
   docker-proxy:
     image: tecnativa/docker-socket-proxy
+    profiles: [autoheal]
     restart: unless-stopped
     environment:
       CONTAINERS: 1
