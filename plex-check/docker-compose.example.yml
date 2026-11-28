@@ -12,10 +12,16 @@ services:
     entrypoint: ["sleep", "infinity"]   # healthcheck does the work
     environment:
       PLEX_URL: http://plex:32400
+      PROM_FILE: /prom/plex_check.prom   # optional: node_exporter textfile metrics
       PLEX_TOKEN: ${PLEX_TOKEN:?set PLEX_TOKEN in .env}
+    volumes:
+      - promtext:/prom   # also mount into node_exporter with --collector.textfile.directory=/prom
     healthcheck:
       test: ["CMD", "/plex-check.sh", "--all", "--json"]
       interval: 5m
       timeout: 2m          # must exceed TIMEOUT (15s) x items checked
       retries: 2           # tolerate one transient failure
       start_period: 3m     # Plex start / first scan
+
+volumes:
+  promtext:

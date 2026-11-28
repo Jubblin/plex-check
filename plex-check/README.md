@@ -13,3 +13,5 @@ Pass `--all` (optionally `-e SAMPLE_SIZE=10`, default 5) to check several items 
 `--json` prints one line, e.g. `{"ok":false,"exit":1,"checks":[{"status":"fail","check":"lib[Movies]","detail":"..."}]}`, for monitoring. Exit code is unchanged.
 
 For continuous monitoring see `docker-compose.example.yml`: a sidecar whose health status is this script's result. Each result is stored as one line of `--json` output: `docker inspect plex-check | jq -r '.[0].State.Health.Log[-1].Output' | jq .`
+
+Set `PROM_FILE=/dir/plex_check.prom` to also write Prometheus metrics for node_exporter's textfile collector (written atomically on every run): `plex_check_up`, `plex_check_exit_code`, `plex_check_last_run_timestamp_seconds`, `plex_check_duration_seconds`, and per-library `plex_check_scope_ok{scope="lib[Movies]"}` / `plex_check_scope_samples`. Stages before the libraries appear as scopes `reach`, `auth`, `sections`. Alert on `plex_check_up == 0` and on `time() - plex_check_last_run_timestamp_seconds > 900` (check stopped running).

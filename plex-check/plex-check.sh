@@ -1,19 +1,31 @@
 #!/bin/sh
 # Checks a Plex server can serve content from each library, and says why not.
-# Usage: plex-check.sh [--all] [--json]   (--all samples SAMPLE items per library, default 5; otherwise 1)
+# Usage: plex-check.sh [--all] [--json]   (PROM_FILE=path also writes Prometheus metrics)   (--all samples SAMPLE items per library, default 5; otherwise 1)
 # Env: PLEX_URL (default http://plex:32400), PLEX_TOKEN (required), TIMEOUT (default 15s)
 # Exit: 0 all libraries serve, 1 any failure.
 PLEX_URL=${PLEX_URL:-http://plex:32400}
 TIMEOUT=${TIMEOUT:-15}
-SAMPLE=1; json=0; rest=
+SAMPLE=1; json=0; all=
 for a in "$@"; do
-  case $a in --all) SAMPLE=${SAMPLE_SIZE:-5};; --json) json=1;; *) echo "unknown arg $a"; exit 2;; esac
+  case $a in --all) all=--all; SAMPLE=${SAMPLE_SIZE:-5};; --json) json=1;; *) echo "unknown arg $a"; exit 2;; esac
 done
-if [ $json = 1 ]; then
+# Prometheus textfile (node_exporter --collector.textfile.directory): set PROM_FILE=/dir/plex_check.prom
+PROM_JQ='def esc: gsub("\\\\"; "\\\\") | gsub("\""; "\\\"");
+def scopes: [.checks | group_by(.check)[] | {c: .[0].check, f: (map(select(.status=="fail")) | length), n: length}];
+"# HELP plex_check_up 1 if every sampled item served.\n# TYPE plex_check_up gauge\nplex_check_up \(if .ok then 1 else 0 end)\n# TYPE plex_check_exit_code gauge\nplex_check_exit_code \(.exit)\n# TYPE plex_check_last_run_timestamp_seconds gauge\nplex_check_last_run_timestamp_seconds \($t0)\n# TYPE plex_check_duration_seconds gauge\nplex_check_duration_seconds \($d)\n# HELP plex_check_scope_ok 1 if all samples for a library (or check stage) passed.\n# TYPE plex_check_scope_ok gauge\n"
++ ([scopes[] | "plex_check_scope_ok{scope=\"\(.c | esc)\"} \(if .f == 0 then 1 else 0 end)"] | join("\n"))
++ "\n# TYPE plex_check_scope_samples gauge\n"
++ ([scopes[] | "plex_check_scope_samples{scope=\"\(.c | esc)\"} \(.n)"] | join("\n"))'
+if [ -z "$PLEX_CHILD" ] && { [ $json = 1 ] || [ -n "$PROM_FILE" ]; }; then
   # rerun in text mode and convert its lines
-  [ $SAMPLE -gt 1 ] && rest=--all
-  out=$(sh "$0" $rest); rc=$?
-  echo "$out" | jq -R -s -c --argjson rc $rc '{ok: ($rc==0), exit: $rc, checks: [split("\n")[] | capture("^(?<status>ok|FAIL) +(?<check>.*?): (?<detail>.*)$")? | .status |= ascii_downcase]}'
+  t0=$(date +%s)
+  out=$(PLEX_CHILD=1 sh "$0" $all); rc=$?
+  d=$(( $(date +%s) - t0 ))
+  js=$(echo "$out" | jq -R -s -c --argjson rc $rc '{ok: ($rc==0), exit: $rc, checks: [split("\n")[] | capture("^(?<status>ok|FAIL) +(?<check>.*?): (?<detail>.*)$")? | .status |= ascii_downcase]}')
+  if [ -n "$PROM_FILE" ]; then  # write-then-rename so the scraper never reads a partial file
+    echo "$js" | jq -r --argjson t0 "$t0" --argjson d "$d" "$PROM_JQ" > "$PROM_FILE.tmp" && mv "$PROM_FILE.tmp" "$PROM_FILE" || echo "warn: cannot write $PROM_FILE" >&2
+  fi
+  if [ $json = 1 ]; then echo "$js"; else echo "$out"; fi
   exit $rc
 fi
 [ -n "$PLEX_TOKEN" ] || { echo "FAIL config: PLEX_TOKEN not set"; exit 2; }
