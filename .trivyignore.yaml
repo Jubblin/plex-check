@@ -1,6 +1,6 @@
 # Accepted vulnerabilities / findings for Trivy. Process: docs/vulnerability-exceptions.md
-# Every entry needs: id, statement (why, who, link), expired_at (max 90 days out). Expired entries stop applying
-# and the finding fails the build again.
+# Every entry needs: id, statement (why, who, link), expired_at (max 90 days out, enforced by .github/check-exceptions.sh).
+# Expired entries stop applying and the finding fails the build again.
 #
 # vulnerabilities:
 #   - id: CVE-2099-0001

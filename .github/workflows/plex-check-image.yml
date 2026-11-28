@@ -34,8 +34,8 @@ jobs:
         with:
           dockerfile: plex-check/Dockerfile
           failure-threshold: warning
-      - name: Grype exceptions all have a future expiry
-        run: .github/check-grype-expiry.sh
+      - name: scanner exceptions are time-limited (max 90 days)
+        run: .github/check-exceptions.sh
       - name: compose files are valid
         run: |
           cd plex-check
