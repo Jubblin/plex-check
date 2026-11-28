@@ -7,16 +7,15 @@ cd "$(dirname "$0")" || exit 2
 PORT=${PORT:-32499}; URL=http://127.0.0.1:$PORT; pass=0; failn=0; D=$(mktemp -d)
 python3 mock_plex.py "$PORT" & MOCK=$!
 trap 'kill $MOCK 2>/dev/null; rm -rf "$D"' EXIT
-for i in 1 2 3 4 5 6 7 8 9 10; do curl -fs "$URL/identity" >/dev/null 2>&1 && break; sleep 0.3; done
+for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs "$URL/identity" >/dev/null 2>&1 && break; sleep 0.3; done
 
 if [ "$1" = --docker ]; then
   docker build -q -t plex-check-smoke .. >/dev/null || exit 2
+  chmod 777 "$D"   # the image runs as a non-root user and writes the prom file here
   run() { docker run --rm --network host -v "$D:/out" -e PLEX_URL -e PLEX_TOKEN -e SEED -e SAMPLE_SIZE \
             ${PROM_FILE:+-e PROM_FILE=/out/p.prom} plex-check-smoke "$@"; }
-  PROMOUT=$D/p.prom
 else
   run() { sh ../plex-check.sh "$@"; }
-  PROMOUT=$PROM_FILE
 fi
 mode() { curl -fs "$URL/__mode/$1" >/dev/null; }
 
@@ -62,6 +61,7 @@ mode ok
 PLEX_TOKEN=bad t "bad token"       1 'token rejected'
 PLEX_URL=http://127.0.0.1:1 t "server down" 1 'connection refused'
 t "unknown flag"                   2 'unknown arg' --nope
+# shellcheck disable=SC1007
 PLEX_TOKEN= t "missing token"      2 'PLEX_TOKEN not set'
 
 if [ "$1" = --docker ] && docker compose version >/dev/null 2>&1; then

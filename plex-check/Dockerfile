@@ -1,4 +1,8 @@
 FROM alpine:3
-RUN apk add --no-cache curl jq
+# hadolint ignore=DL3018
+RUN apk add --no-cache curl jq \
+ && adduser -D -u 10001 plex \
+ && mkdir /prom && chown plex /prom   # named volumes inherit this owner on first use
 COPY plex-check.sh /plex-check.sh
+USER 10001
 ENTRYPOINT ["/plex-check.sh"]

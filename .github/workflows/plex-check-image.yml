@@ -1,0 +1,156 @@
+# Build, validate, scan, publish and sign the plex-check container.
+#   PRs:            lint + tests + build + vulnerability scan (nothing is published)
+#   main / v* tags: the same, then push to GHCR, attach SBOM + provenance, sign with cosign (keyless), verify the signature
+name: plex-check-image
+
+on:
+  pull_request:
+    paths: ["plex-check/**", ".github/workflows/plex-check-image.yml"]
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: ["plex-check/**", ".github/workflows/plex-check-image.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read   # jobs below add only what they need
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}/plex-check
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: shellcheck
+        run: shellcheck -s sh -S warning plex-check/plex-check.sh plex-check/smoke/smoke.sh
+      - uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: plex-check/Dockerfile
+          failure-threshold: warning
+      - name: compose files are valid
+        run: |
+          cd plex-check
+          PLEX_TOKEN=x docker compose -f docker-compose.example.yml --profile autoheal config -q
+          PLEX_TOKEN=x GRAFANA_PASSWORD=x ALERT_WEBHOOK_URL=http://x docker compose -f docker-compose.example.yml -f docker-compose.monitoring.yml --profile autoheal config -q
+      - name: secrets and misconfiguration in the repo
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: smoke test (script against a fake Plex)
+        run: plex-check/smoke/smoke.sh
+      - name: smoke test (the built image against a fake Plex)
+        run: plex-check/smoke/smoke.sh --docker
+
+  build:
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write        # push to GHCR
+      id-token: write        # keyless cosign signing
+      security-events: write # upload scan results
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha
+
+      # Build once locally and scan BEFORE anything is published.
+      - name: build (amd64, local)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: plex-check
+          load: true
+          tags: plex-check:scan
+          cache-from: type=gha
+      - name: vulnerability scan (fails on fixable HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: plex-check:scan
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: scan report for code scanning
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: plex-check:scan
+          format: sarif
+          output: trivy.sarif
+          exit-code: "0"
+      - name: upload scan report
+        if: always() && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with: { sarif_file: trivy.sarif }
+
+      # Publish only from main / tags, never from PRs.
+      - name: log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: push (multi-arch, with SBOM and provenance)
+        id: push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: plex-check
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: install cosign
+        if: github.event_name != 'pull_request'
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: sign and verify (by digest)
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          ref="${IMAGE,,}@${DIGEST}"
+          cosign sign --yes "$ref"
+          cosign verify "$ref" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/plex-check-image\.yml@" >/dev/null
+          {
+            echo "### Published and signed"
+            echo '```'
+            echo "$ref"
+            echo '```'
+            echo "Verify: \`cosign verify $ref --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github.com/${GITHUB_REPOSITORY}/\\.github/workflows/plex-check-image\\.yml@'\`"
+          } >> "$GITHUB_STEP_SUMMARY"

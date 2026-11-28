@@ -81,3 +81,19 @@ Import `grafana-dashboard.json` (Dashboards → Import) and pick your Prometheus
     docker compose -f docker-compose.example.yml -f docker-compose.monitoring.yml up -d
 
 Needs `PROM_FILE` set on `plex-check` (it is in the example). Ports are bound to localhost. Alerts go to Alertmanager, which POSTs to `ALERT_WEBHOOK_URL` (set it in `.env`; read from a Compose secret, so it isn't in any file) when an alert fires and when it resolves, repeating every 4h while firing. Alertmanager sends **its own JSON format**, not Slack/Discord's `{"text":...}`: point it at something that accepts generic webhooks (n8n, Home Assistant, a small relay) or a Slack/Discord adapter. Requires Compose v2.23+ for the env-based secret. Not run against Docker yet. (`WEBHOOK_URL` for `plex-autoheal` is separate and uses the simple text format.)
+
+## Container pipeline (GitHub Actions)
+
+`.github/workflows/plex-check-image.yml` builds, validates, scans, publishes and signs the image:
+
+1. **lint:** shellcheck, hadolint, compose files parse, Trivy secret + misconfiguration scan of the repo.
+2. **test:** `smoke/smoke.sh` for the script and `smoke/smoke.sh --docker` for the built image, against a fake Plex.
+3. **build:** build once and scan it with Trivy (fixable HIGH/CRITICAL fails the run; results go to the Security tab). Only then, on `main` and `v*` tags (never PRs): push multi-arch to `ghcr.io/<owner>/<repo>/plex-check` with an SBOM and max-detail provenance, sign the digest with cosign keyless (GitHub OIDC, no keys to manage), and verify the signature before finishing.
+
+Use it by digest and verify first:
+
+    cosign verify ghcr.io/<owner>/<repo>/plex-check@sha256:<digest> \
+      --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+      --certificate-identity-regexp '^https://github.com/<owner>/<repo>/\.github/workflows/plex-check-image\.yml@'
+
+Actions are pinned to commit SHAs (Dependabot keeps them current). The image runs as a non-root user. One-time setup on GitHub: enable code scanning, set the package's visibility, and protect `main` and `v*` tags. Not run yet: it has never executed on GitHub.
