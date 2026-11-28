@@ -26,7 +26,9 @@ def scopes: [.checks | group_by(.check)[] | {c: .[0].check, f: (map(select(.stat
 "# HELP plex_check_up 1 if every sampled item served.\n# TYPE plex_check_up gauge\nplex_check_up \(if .ok then 1 else 0 end)\n# TYPE plex_check_exit_code gauge\nplex_check_exit_code \(.exit)\n# TYPE plex_check_last_run_timestamp_seconds gauge\nplex_check_last_run_timestamp_seconds \($t0)\n# TYPE plex_check_duration_seconds gauge\nplex_check_duration_seconds \($d)\n# TYPE plex_check_seed gauge\nplex_check_seed \(.seed)\n# HELP plex_check_scope_ok 1 if all samples for a library (or check stage) passed.\n# TYPE plex_check_scope_ok gauge\n"
 + ([scopes[] | "plex_check_scope_ok{scope=\"\(.c | esc)\"} \(if .f == 0 then 1 else 0 end)"] | join("\n"))
 + "\n# TYPE plex_check_scope_samples gauge\n"
-+ ([scopes[] | "plex_check_scope_samples{scope=\"\(.c | esc)\"} \(.n)"] | join("\n"))'
++ ([scopes[] | "plex_check_scope_samples{scope=\"\(.c | esc)\"} \(.n)"] | join("\n"))
++ "\n# HELP plex_check_scope_failures Sampled items that failed (not the library total).\n# TYPE plex_check_scope_failures gauge\n"
++ ([scopes[] | "plex_check_scope_failures{scope=\"\(.c | esc)\"} \(.f)"] | join("\n"))'
 if [ -z "$PLEX_CHILD" ] && { [ $json = 1 ] || [ -n "$PROM_FILE" ]; }; then
   # rerun in text mode and convert its lines
   t0=$(date +%s)
