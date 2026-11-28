@@ -52,10 +52,15 @@ groups:
         annotations:
           summary: "Half or more of sampled items fail in {{ $labels.scope }}: likely a mount or permissions problem"
 
+      - alert: PlexAutohealCapReached
+        expr: plex_autoheal_restarts_24h >= plex_autoheal_restart_cap and on() plex_check_up == 0
+        annotations:
+          summary: "plex-autoheal used all its restarts in 24h and Plex is still down: fix it manually"
+
       - alert: PlexCheckStale
         expr: time() - plex_check_last_run_timestamp_seconds > 900
         annotations:
           summary: "plex-check has not written metrics for 15 minutes (the check itself stopped)"
 ```
 
-`PlexNotServing` fires for any failure, so `PlexLibraryFailing` mainly adds the library name; drop one if you only want a single page. Libraries are sampled randomly, so a single flaky file can make `PlexLibraryFailing` flap: the `for: 10m` smooths that, and `PlexLibraryMostlyFailing` is the stricter signal.
+`PlexNotServing` fires for any failure, so `PlexLibraryFailing` mainly adds the library name; drop one if you only want a single page. Libraries are sampled randomly, so a single flaky file can make `PlexLibraryFailing` flap: the `for: 10m` smooths that, and `PlexLibraryMostlyFailing` is the stricter signal. `PlexAutohealCapReached` needs `plex-autoheal` (it writes `plex_autoheal.prom` next to the check's file) and only fires while Plex is still down, so it clears once Plex recovers even though the restart count takes 24h to age out.

@@ -34,6 +34,7 @@ services:
     depends_on: [plex-check, docker-proxy]
     networks: [autoheal, default]   # default = internet access for the webhook
     volumes:
+      - promtext:/prom   # writes plex_autoheal.prom for node_exporter
       - autoheal-state:/state   # restart timestamps survive recreation
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
@@ -54,12 +55,13 @@ services:
         touch /state/restarts; capped=; dryseen=
         [ "$$DRY_RUN" = 1 ] && notify "plex-autoheal DRY RUN: webhook test (nothing will be restarted)"
         while sleep 60; do
+          now=$$(date +%s)
+          awk -v n=$$now '$$1 > n-86400' /state/restarts > /state/r.new; mv /state/r.new /state/restarts
+          printf '# TYPE plex_autoheal_restarts_24h gauge\nplex_autoheal_restarts_24h %s\n# TYPE plex_autoheal_restart_cap gauge\nplex_autoheal_restart_cap %s\n# TYPE plex_autoheal_last_run_timestamp_seconds gauge\nplex_autoheal_last_run_timestamp_seconds %s\n' "$$(wc -l < /state/restarts)" "$$MAX_RESTARTS" "$$now" > /prom/plex_autoheal.prom.tmp && mv /prom/plex_autoheal.prom.tmp /prom/plex_autoheal.prom
           [ "$$(docker inspect -f '{{.State.Health.Status}}' plex-check)" = unhealthy ] || { capped=; dryseen=; continue; }
           s=$$(docker inspect -f '{{.State.StartedAt}}' plex)
           up=$$(( $$(date +%s) - $$(date -u -D '%Y-%m-%dT%H:%M:%S' -d "$${s%%.*}" +%s) ))
           [ "$$up" -gt "$$COOLDOWN" ] || continue
-          now=$$(date +%s)
-          awk -v n=$$now '$$1 > n-86400' /state/restarts > /state/r.new; mv /state/r.new /state/restarts
           if [ "$$(wc -l < /state/restarts)" -ge "$$MAX_RESTARTS" ]; then
             if [ -z "$$capped" ]; then
               notify "plex-autoheal: restart cap ($$MAX_RESTARTS per 24h) reached, plex is still unhealthy. Fix it manually."
