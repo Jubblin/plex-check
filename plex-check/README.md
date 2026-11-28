@@ -68,3 +68,7 @@ groups:
 ## Smoke test
 
 `plex-check/smoke/smoke.sh` runs the check against a fake Plex (`smoke/mock_plex.py`) in healthy, missing-file, empty-library, bad-token, server-down and bad-argument cases, and asserts exit codes, `FAIL` reasons, `--json`, Prometheus output, `--file`/`--item`, `--all` and `SEED` behaviour. Needs `python3`, `curl`, `jq`. `smoke/smoke.sh --docker` tests the built image instead and lints the compose file (needs Docker). It does not start autoheal or a real Plex.
+
+## Grafana dashboard
+
+Import `grafana-dashboard.json` (Dashboards → Import) and pick your Prometheus data source. Panels: serving now, seconds since last check, autoheal restarts vs cap, check duration, serving timeline, failing share per library, per-scope status table. The autoheal panels stay empty unless `plex-autoheal` is running. Written by hand against the metric names, not exercised in a live Grafana.
