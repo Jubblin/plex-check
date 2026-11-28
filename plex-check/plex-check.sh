@@ -62,16 +62,18 @@ case $C in
   401) fail auth "token rejected (expired/wrong PLEX_TOKEN)"; exit 1;;
   *)   fail sections "HTTP $C $(curl_reason)"; exit 1;;
 esac
-ids=$(echo "$B" | jq -r '.MediaContainer.Directory[]? | "\(.key)|\(.title)"')
+ids=$(echo "$B" | jq -r '.MediaContainer.Directory[]? | "\(.type)|\(.key)|\(.title)"')
 [ -n "$ids" ] || { fail sections "no libraries (fresh server, or token user has no access)"; exit 1; }
 
 # scans in progress explain empty/slow libraries
 get /activities
 scans=$(echo "$B" | jq -r '[.MediaContainer.Activity[]? | select(.type|test("scan"))] | length' 2>/dev/null)
 
-echo "$ids" | while IFS='|' read -r id title; do
+echo "$ids" | while IFS='|' read -r ltype id title; do
   n="lib[$title]"
-  get "/library/sections/$id/all?X-Plex-Container-Start=0&X-Plex-Container-Size=1"
+  # sample episodes/tracks directly, not shows/artists
+  case $ltype in show) q="&type=4";; artist) q="&type=10";; *) q=;; esac
+  get "/library/sections/$id/all?X-Plex-Container-Start=0&X-Plex-Container-Size=1$q"
   [ "$C" = 200 ] || { fail "$n" "list HTTP $C ($(curl_reason))"; continue; }
   total=$(echo "$B" | jq -r '.MediaContainer.totalSize // .MediaContainer.size // 0')
   if [ "$total" = 0 ]; then
@@ -82,11 +84,8 @@ echo "$ids" | while IFS='|' read -r id title; do
   i=0
   while [ $i -lt "$cnt" ]; do
     i=$((i+1)); off=$(echo "$offs" | sed -n "${i}p")   # distinct random offsets
-    get "/library/sections/$id/all?X-Plex-Container-Start=$off&X-Plex-Container-Size=1"
+    get "/library/sections/$id/all?X-Plex-Container-Start=$off&X-Plex-Container-Size=1$q"
     rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey')
-    type=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].type')
-    # shows/artists have no media: step down to a leaf
-    case $type in show|artist) get "/library/metadata/$rk/allLeaves?X-Plex-Container-Size=1"; rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey');; esac
     get "/library/metadata/$rk?checkFiles=1"
     part=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].Media[0].Part[0] // empty')
     [ -n "$part" ] || { fail "$n" "item $rk has no media part (metadata only/corrupt)"; continue; }
