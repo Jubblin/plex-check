@@ -58,7 +58,7 @@ echo "$ids" | while IFS='|' read -r id title; do
   cnt=$SAMPLE; [ "$cnt" -gt "$total" ] && cnt=$total
   i=0
   while [ $i -lt "$cnt" ]; do
-    off=$((i*total/cnt)); i=$((i+1))   # evenly spread through the library
+    off=$(( $(od -An -N4 -tu4 /dev/urandom) % total )); i=$((i+1))   # random; repeats possible
     get "/library/sections/$id/all?X-Plex-Container-Start=$off&X-Plex-Container-Size=1"
     rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey')
     type=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].type')
