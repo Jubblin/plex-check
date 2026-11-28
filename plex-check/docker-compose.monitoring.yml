@@ -1,0 +1,32 @@
+# Overlay: Prometheus + node_exporter + Grafana with the dashboard and alert rules pre-provisioned.
+#   docker compose -f docker-compose.example.yml -f docker-compose.monitoring.yml up -d
+# Needs GRAFANA_PASSWORD in .env. Grafana: http://localhost:3000 (user admin). Prometheus: http://localhost:9090
+services:
+  node-exporter:
+    image: prom/node-exporter
+    restart: unless-stopped
+    command:
+      - --collector.textfile.directory=/prom
+    volumes:
+      - promtext:/prom:ro   # written by plex-check (and plex-autoheal)
+
+  prometheus:
+    image: prom/prometheus
+    restart: unless-stopped
+    depends_on: [node-exporter]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["127.0.0.1:9090:9090"]   # no alert delivery: add an Alertmanager to be notified
+
+  grafana:
+    image: grafana/grafana
+    restart: unless-stopped
+    depends_on: [prometheus]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?set GRAFANA_PASSWORD in .env}
+    volumes:
+      - ./monitoring/grafana/datasources.yml:/etc/grafana/provisioning/datasources/plex-check.yml:ro
+      - ./monitoring/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/plex-check.yml:ro
+      - ./grafana-dashboard.json:/var/lib/grafana/dashboards/plex-check.json:ro
+    ports: ["127.0.0.1:3000:3000"]

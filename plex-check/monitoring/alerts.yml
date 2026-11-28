@@ -1,0 +1,30 @@
+groups:
+  - name: plex-check
+    rules:
+      - alert: PlexNotServing
+        expr: plex_check_up == 0
+        for: 10m
+        annotations:
+          summary: "Plex is not serving content (see the check's FAIL lines for the cause)"
+
+      - alert: PlexLibraryFailing
+        expr: plex_check_scope_ok{scope=~"lib\\[.*\\]"} == 0
+        for: 10m
+        annotations:
+          summary: "Plex library {{ $labels.scope }} failing sampled items"
+
+      - alert: PlexLibraryMostlyFailing
+        expr: plex_check_scope_failures / plex_check_scope_samples >= 0.5
+        for: 10m
+        annotations:
+          summary: "Half or more of sampled items fail in {{ $labels.scope }}: likely a mount or permissions problem"
+
+      - alert: PlexAutohealCapReached
+        expr: plex_autoheal_restarts_24h >= plex_autoheal_restart_cap and on() plex_check_up == 0
+        annotations:
+          summary: "plex-autoheal used all its restarts in 24h and Plex is still down: fix it manually"
+
+      - alert: PlexCheckStale
+        expr: time() - plex_check_last_run_timestamp_seconds > 900
+        annotations:
+          summary: "plex-check has not written metrics for 15 minutes (the check itself stopped)"

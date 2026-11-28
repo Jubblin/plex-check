@@ -72,3 +72,12 @@ groups:
 ## Grafana dashboard
 
 Import `grafana-dashboard.json` (Dashboards → Import) and pick your Prometheus data source. The `Instance` variable filters by the `instance` label (default: all). Panels: serving now, seconds since last check, autoheal restarts vs cap, check duration, serving timeline, failing share per library, per-scope status table. The autoheal panels stay empty unless `plex-autoheal` is running. Written by hand against the metric names, not exercised in a live Grafana.
+
+### One-command monitoring stack
+
+`docker-compose.monitoring.yml` adds node_exporter (reading the shared `promtext` volume), Prometheus (with the alert rules from `monitoring/alerts.yml`, a copy of the rules above) and Grafana with the data source and this dashboard provisioned, so nothing needs importing:
+
+    echo GRAFANA_PASSWORD=choose-one >> .env
+    docker compose -f docker-compose.example.yml -f docker-compose.monitoring.yml up -d
+
+Needs `PROM_FILE` set on `plex-check` (it is in the example). Ports are bound to localhost. Alerts show in Prometheus; notifying anyone needs an Alertmanager, which isn't included. Not run against Docker yet.
