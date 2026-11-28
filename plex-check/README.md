@@ -71,4 +71,4 @@ groups:
 
 ## Grafana dashboard
 
-Import `grafana-dashboard.json` (Dashboards → Import) and pick your Prometheus data source. Panels: serving now, seconds since last check, autoheal restarts vs cap, check duration, serving timeline, failing share per library, per-scope status table. The autoheal panels stay empty unless `plex-autoheal` is running. Written by hand against the metric names, not exercised in a live Grafana.
+Import `grafana-dashboard.json` (Dashboards → Import) and pick your Prometheus data source. The `Instance` variable filters by the `instance` label (default: all). Panels: serving now, seconds since last check, autoheal restarts vs cap, check duration, serving timeline, failing share per library, per-scope status table. The autoheal panels stay empty unless `plex-autoheal` is running. Written by hand against the metric names, not exercised in a live Grafana.

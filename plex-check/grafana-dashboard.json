@@ -2,7 +2,7 @@
   "title": "Plex library check",
   "uid": "plex-check",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "editable": true,
   "refresh": "1m",
   "time": {
@@ -20,6 +20,29 @@
         "type": "datasource",
         "query": "prometheus",
         "current": {}
+      },
+      {
+        "name": "instance",
+        "label": "Instance",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
+        "query": {
+          "query": "label_values(plex_check_up, instance)",
+          "refId": "instance"
+        },
+        "definition": "label_values(plex_check_up, instance)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "sort": 1
       }
     ]
   },
@@ -44,7 +67,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "min(plex_check_up)",
+          "expr": "min(plex_check_up{instance=~\"$instance\"})",
           "legendFormat": "",
           "refId": "A"
         }
@@ -113,7 +136,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "time() - max(plex_check_last_run_timestamp_seconds)",
+          "expr": "time() - min(plex_check_last_run_timestamp_seconds{instance=~\"$instance\"})",
           "legendFormat": "",
           "refId": "A"
         }
@@ -169,7 +192,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "max(plex_autoheal_restarts_24h)",
+          "expr": "max(plex_autoheal_restarts_24h{instance=~\"$instance\"})",
           "legendFormat": "",
           "refId": "A"
         }
@@ -229,7 +252,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "max(plex_check_duration_seconds)",
+          "expr": "max(plex_check_duration_seconds{instance=~\"$instance\"})",
           "legendFormat": "",
           "refId": "A"
         }
@@ -288,7 +311,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "plex_check_up",
+          "expr": "plex_check_up{instance=~\"$instance\"}",
           "legendFormat": "serving",
           "refId": "A"
         }
@@ -352,7 +375,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "plex_check_scope_failures{scope=~\"lib.*\"} / plex_check_scope_samples{scope=~\"lib.*\"}",
+          "expr": "plex_check_scope_failures{instance=~\"$instance\",scope=~\"lib.*\"} / plex_check_scope_samples{instance=~\"$instance\",scope=~\"lib.*\"}",
           "legendFormat": "{{scope}}",
           "refId": "A"
         }
@@ -392,7 +415,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "plex_check_scope_ok",
+          "expr": "plex_check_scope_ok{instance=~\"$instance\"}",
           "format": "table",
           "instant": true,
           "refId": "A"
@@ -402,7 +425,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "plex_check_scope_failures",
+          "expr": "plex_check_scope_failures{instance=~\"$instance\"}",
           "format": "table",
           "instant": true,
           "refId": "B"
@@ -412,7 +435,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "plex_check_scope_samples",
+          "expr": "plex_check_scope_samples{instance=~\"$instance\"}",
           "format": "table",
           "instant": true,
           "refId": "C"
@@ -420,11 +443,8 @@
       ],
       "transformations": [
         {
-          "id": "joinByField",
-          "options": {
-            "byField": "scope",
-            "mode": "outer"
-          }
+          "id": "merge",
+          "options": {}
         },
         {
           "id": "organize",
@@ -440,10 +460,7 @@
               "__name__ 3": true,
               "job 1": true,
               "job 2": true,
-              "job 3": true,
-              "instance 1": true,
-              "instance 2": true,
-              "instance 3": true
+              "job 3": true
             },
             "renameByName": {
               "Value #A": "ok",
@@ -511,7 +528,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "plex_autoheal_restarts_24h",
+          "expr": "plex_autoheal_restarts_24h{instance=~\"$instance\"}",
           "legendFormat": "restarts (24h)",
           "refId": "A"
         },
@@ -520,7 +537,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "plex_autoheal_restart_cap",
+          "expr": "plex_autoheal_restart_cap{instance=~\"$instance\"}",
           "legendFormat": "cap",
           "refId": "B"
         }
