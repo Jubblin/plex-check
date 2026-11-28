@@ -1,9 +1,11 @@
 #!/bin/sh
 # Checks a Plex server can serve content from each library, and says why not.
+# Usage: plex-check.sh [--all]   (--all samples SAMPLE items per library, default 5; otherwise 1)
 # Env: PLEX_URL (default http://plex:32400), PLEX_TOKEN (required), TIMEOUT (default 15s)
 # Exit: 0 all libraries serve, 1 any failure.
 PLEX_URL=${PLEX_URL:-http://plex:32400}
 TIMEOUT=${TIMEOUT:-15}
+SAMPLE=1; [ "$1" = --all ] && SAMPLE=${SAMPLE_SIZE:-5}
 [ -n "$PLEX_TOKEN" ] || { echo "FAIL config: PLEX_TOKEN not set"; exit 2; }
 fails=0
 fail() { echo "FAIL $1: $2"; fails=$((fails+1)); }
@@ -53,24 +55,30 @@ echo "$ids" | while IFS='|' read -r id title; do
   if [ "$total" = 0 ]; then
     fail "$n" "library empty${scans:+ ($scans scan(s) running, wait)}: path not mounted in Plex container, or not scanned"; continue
   fi
-  rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey')
-  type=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].type')
-  # shows/artists have no media: step down to a leaf
-  case $type in show|artist) get "/library/metadata/$rk/allLeaves?X-Plex-Container-Size=1"; rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey');; esac
-  get "/library/metadata/$rk?checkFiles=1"
-  part=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].Media[0].Part[0] // empty')
-  [ -n "$part" ] || { fail "$n" "item $rk has no media part (metadata only/corrupt)"; continue; }
-  key=$(echo "$part" | jq -r .key); file=$(echo "$part" | jq -r .file)
-  [ "$(echo "$part" | jq -r '.exists // true')" = true ] || { fail "$n" "file missing on disk: $file (volume unmounted / path mismatch / deleted)"; continue; }
-  [ "$(echo "$part" | jq -r '.accessible // true')" = true ] || { fail "$n" "file not readable by Plex: $file (permissions / PUID,PGID)"; continue; }
-  # 3. actually stream bytes
-  RANGE=0-1023 get "$key"
-  size=$(wc -c </tmp/body)
-  if [ "$C" = 200 ] || [ "$C" = 206 ]; then
-    [ "$size" -gt 0 ] && ok "$n" "served $size bytes of $file in ${T}s (items: $total)" || fail "$n" "HTTP $C but empty body: $file (stale NFS/SMB handle?)"
-  else
-    fail "$n" "stream HTTP $C $(curl_reason) for $file"
-  fi
+  cnt=$SAMPLE; [ "$cnt" -gt "$total" ] && cnt=$total
+  i=0
+  while [ $i -lt "$cnt" ]; do
+    off=$((i*total/cnt)); i=$((i+1))   # evenly spread through the library
+    get "/library/sections/$id/all?X-Plex-Container-Start=$off&X-Plex-Container-Size=1"
+    rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey')
+    type=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].type')
+    # shows/artists have no media: step down to a leaf
+    case $type in show|artist) get "/library/metadata/$rk/allLeaves?X-Plex-Container-Size=1"; rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey');; esac
+    get "/library/metadata/$rk?checkFiles=1"
+    part=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].Media[0].Part[0] // empty')
+    [ -n "$part" ] || { fail "$n" "item $rk has no media part (metadata only/corrupt)"; continue; }
+    key=$(echo "$part" | jq -r .key); file=$(echo "$part" | jq -r .file)
+    [ "$(echo "$part" | jq -r '.exists // true')" = true ] || { fail "$n" "file missing on disk: $file (volume unmounted / path mismatch / deleted)"; continue; }
+    [ "$(echo "$part" | jq -r '.accessible // true')" = true ] || { fail "$n" "file not readable by Plex: $file (permissions / PUID,PGID)"; continue; }
+    # 3. actually stream bytes
+    RANGE=0-1023 get "$key"
+    size=$(wc -c </tmp/body)
+    if [ "$C" = 200 ] || [ "$C" = 206 ]; then
+      [ "$size" -gt 0 ] && ok "$n" "served $size bytes of $file in ${T}s (items: $total)" || fail "$n" "HTTP $C but empty body: $file (stale NFS/SMB handle?)"
+    else
+      fail "$n" "stream HTTP $C $(curl_reason) for $file"
+    fi
+  done
 done > /tmp/results
 cat /tmp/results
 grep -q '^FAIL' /tmp/results && exit 1
