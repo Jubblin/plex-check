@@ -1,6 +1,6 @@
 # Vulnerability exceptions need an owner review (see docs/vulnerability-exceptions.md)
 /.trivyignore.yaml @Jubblin
 /.grype.yaml @Jubblin
-/.github/check-grype-expiry.sh @Jubblin
+/.github/check-exceptions.sh @Jubblin
 /.github/workflows/ @Jubblin
 /docs/vulnerability-exceptions.md @Jubblin
