@@ -1,11 +1,21 @@
 #!/bin/sh
 # Checks a Plex server can serve content from each library, and says why not.
-# Usage: plex-check.sh [--all]   (--all samples SAMPLE items per library, default 5; otherwise 1)
+# Usage: plex-check.sh [--all] [--json]   (--all samples SAMPLE items per library, default 5; otherwise 1)
 # Env: PLEX_URL (default http://plex:32400), PLEX_TOKEN (required), TIMEOUT (default 15s)
 # Exit: 0 all libraries serve, 1 any failure.
 PLEX_URL=${PLEX_URL:-http://plex:32400}
 TIMEOUT=${TIMEOUT:-15}
-SAMPLE=1; [ "$1" = --all ] && SAMPLE=${SAMPLE_SIZE:-5}
+SAMPLE=1; json=0; rest=
+for a in "$@"; do
+  case $a in --all) SAMPLE=${SAMPLE_SIZE:-5};; --json) json=1;; *) echo "unknown arg $a"; exit 2;; esac
+done
+if [ $json = 1 ]; then
+  # rerun in text mode and convert its lines
+  [ $SAMPLE -gt 1 ] && rest=--all
+  out=$(sh "$0" $rest); rc=$?
+  echo "$out" | jq -R -s -c --argjson rc $rc '{ok: ($rc==0), exit: $rc, checks: [split("\n")[] | capture("^(?<status>ok|FAIL) +(?<check>.*?): (?<detail>.*)$")? | .status |= ascii_downcase]}'
+  exit $rc
+fi
 [ -n "$PLEX_TOKEN" ] || { echo "FAIL config: PLEX_TOKEN not set"; exit 2; }
 fails=0
 fail() { echo "FAIL $1: $2"; fails=$((fails+1)); }

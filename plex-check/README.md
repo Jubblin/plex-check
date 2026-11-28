@@ -9,3 +9,5 @@ Per library it lists, resolves one item, checks the file exists/is readable (`ch
 Each FAIL line names the likely cause (DNS, refused, timeout, bad token, empty library, missing mount, permissions, empty stream). Exit 1 on any failure.
 
 Pass `--all` (optionally `-e SAMPLE_SIZE=10`, default 5) to check several items per library, picked at random (no repeats) instead of just one.
+
+`--json` prints one line, e.g. `{"ok":false,"exit":1,"checks":[{"status":"fail","check":"lib[Movies]","detail":"..."}]}`, for monitoring. Exit code is unchanged.
