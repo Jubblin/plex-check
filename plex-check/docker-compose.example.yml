@@ -36,6 +36,7 @@ services:
       - autoheal-state:/state   # restart timestamps survive recreation
     environment:
       DOCKER_HOST: tcp://docker-proxy:2375
+      WEBHOOK_URL: ${WEBHOOK_URL:-}   # optional; sent once when the cap is hit (Slack/Mattermost/Discord-style JSON)
       MAX_RESTARTS: 3   # per rolling 24h; then it stops and leaves Plex alone
       COOLDOWN: 900   # seconds; > check interval x retries, stops a restart loop while Plex warms up
     command:
@@ -51,7 +52,14 @@ services:
           now=$$(date +%s)
           awk -v n=$$now '$$1 > n-86400' /state/restarts > /state/r.new; mv /state/r.new /state/restarts
           if [ "$$(wc -l < /state/restarts)" -ge "$$MAX_RESTARTS" ]; then
-            [ -n "$$capped" ] || echo "restart cap ($$MAX_RESTARTS per 24h) reached: leaving plex alone, fix it manually"
+            if [ -z "$$capped" ]; then
+              m="plex-autoheal: restart cap ($$MAX_RESTARTS per 24h) reached, plex is still unhealthy. Fix it manually."
+              echo "$$m"
+              if [ -n "$$WEBHOOK_URL" ]; then
+                command -v curl >/dev/null || apk add --no-cache -q curl
+                curl -fsS -m 15 -H 'Content-Type: application/json' -d "{\"text\":\"$$m\",\"content\":\"$$m\"}" "$$WEBHOOK_URL" || echo "warn: webhook failed"
+              fi
+            fi
             capped=1; continue
           fi
           echo $$now >> /state/restarts
