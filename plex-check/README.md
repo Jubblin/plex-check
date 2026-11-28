@@ -8,6 +8,8 @@ Run from any container that can reach Plex:
 Per library it lists, resolves one item, checks the file exists/is readable (`checkFiles=1`), then streams the first 1 KB.
 Each FAIL line names the likely cause (DNS, refused, timeout, bad token, empty library, missing mount, permissions, empty stream). Exit 1 on any failure.
 
+Photo libraries are skipped (printed as `SKIP`, not counted in `plex_check_scope_*`, never a failure). Pass `--photos` or `-e PLEX_INCLUDE_PHOTOS=1` to check them too.
+
 Pass `--all` (optionally `-e SAMPLE_SIZE=10`, default 5) to check several items per library, picked at random (no repeats) instead of just one.
 
 `--json` prints one line, e.g. `{"ok":false,"exit":1,"checks":[{"status":"fail","check":"lib[Movies]","detail":"..."}]}`, for monitoring. Exit code is unchanged.
@@ -25,6 +27,24 @@ Set `WEBHOOK_URL` (e.g. in `.env`) to get one POST when `plex-autoheal` hits its
 Recheck one item: `plex-check.sh --file "/data/Movies/X (2020)/X.mkv"` (path as Plex sees it) or `--item <ratingKey>`. `--file` relies on Plex's `file` filter and says so if it finds nothing; `--item` always works (the ratingKey is in Plex's URLs, `.../metadata/<key>`).
 
 `DRY_RUN=1` (in `.env`) makes `plex-autoheal` only log `DRY RUN: ... would restart plex` once per unhealthy spell: nothing is restarted and nothing counts toward the cap. If `WEBHOOK_URL` is set it sends one test message at startup, so you can confirm the webhook works before it matters. Use it to see the check's behaviour before trusting it with restarts.
+
+## Run against a real Plex
+
+Commands marked *(untested)* have not been run against a real Plex or Docker yet; remove the label after your first successful run.
+
+1. **Get a token.** Sign in to Plex Web, open any item, "Get Info" → "View XML"; copy `X-Plex-Token` from the URL. *(untested)*
+2. **Find Plex's Docker network and name.** `docker inspect plex -f '{{json .NetworkSettings.Networks}}'` *(untested)*
+3. **First run (one-off).** Use the network and container name from step 2: *(untested)*
+
+       docker build -t plex-check plex-check
+       docker run --rm --network <plex-network> -e PLEX_URL=http://plex:32400 -e PLEX_TOKEN=xxxx plex-check
+
+   Expect exit 0 and one `ok lib[...]` line per library (photo libraries show `SKIP`). Then try `--all` for 5 items per library. *(untested)*
+4. **Read FAIL lines.** `FAIL lib[X]: file missing on disk` = volume unmounted or path mismatch; `file not readable` = permissions/PUID,PGID; `library empty` = not mounted in the Plex container or not scanned; `token rejected` = wrong or expired `PLEX_TOKEN`; `connection refused` / `DNS` = wrong `PLEX_URL` or network.
+5. **Reproduce a failure.** Every run prints `seed=N`; rerun with `-e SEED=N` for the same items, or `--item <ratingKey>` (the number in the `[recheck: ...]` hint). *(untested)*
+6. **Continuous check.** Copy `docker-compose.example.yml`, put `PLEX_TOKEN` in `.env`, set the Plex network, then `docker compose up -d`. *(untested)*
+7. **Autoheal, safely.** Start with `DRY_RUN=1` in `.env`, then `docker compose --profile autoheal up -d` and watch for `DRY RUN: ... would restart plex`. Remove `DRY_RUN` to allow real restarts. *(untested)*
+8. **Monitoring.** `docker compose -f docker-compose.example.yml -f docker-compose.monitoring.yml up -d` (see below). *(untested)*
 
 ## Example Prometheus alerts
 
@@ -88,7 +108,7 @@ Needs `PROM_FILE` set on `plex-check` (it is in the example). Ports are bound to
 
 1. **lint:** shellcheck, hadolint, compose files parse, Trivy secret + misconfiguration scan of the repo.
 2. **test:** `smoke/smoke.sh` for the script and `smoke/smoke.sh --docker` for the built image, against a fake Plex.
-3. **build:** build once and scan it with Trivy **and** Grype (either one finding a fixable HIGH/CRITICAL vulnerability fails the run; both reports go to the Security tab). Two scanners use different databases, so each can catch what the other misses, and they will sometimes disagree. Only then, on `main` and `v*` tags (never PRs): push multi-arch to `ghcr.io/<owner>/<repo>/plex-check` with an SBOM and max-detail provenance, sign the digest with cosign keyless (GitHub OIDC, no keys to manage), and verify the signature before finishing.
+3. **build:** build once and scan it with Trivy **and** Grype (either one finding a fixable HIGH/CRITICAL vulnerability fails the run; both reports go to the Security tab). Two scanners use different databases, so each can catch what the other misses, and they will sometimes disagree. Only then, on `main` (never PRs): push multi-arch to `ghcr.io/<owner>/<repo>/plex-check` with an SBOM and max-detail provenance, sign the digest with cosign keyless (GitHub OIDC, no keys to manage), and verify the signature before finishing.
 
 Use it by digest and verify first:
 
@@ -97,3 +117,7 @@ Use it by digest and verify first:
       --certificate-identity-regexp '^https://github.com/<owner>/<repo>/\.github/workflows/plex-check-image\.yml@'
 
 Actions are pinned to commit SHAs (Dependabot keeps them current). The image runs as a non-root user. One-time setup on GitHub: enable code scanning, set the package's visibility, and protect `main` and `v*` tags. Accepting a known vulnerability is a reviewed, time-limited exception: see [`docs/vulnerability-exceptions.md`](../docs/vulnerability-exceptions.md). Not run yet: it has never executed on GitHub.
+
+### Releases
+
+Versions follow Conventional Commits on `main` and assume squash merges, so the **PR title** is the commit message (a PR-title check enforces the format). `feat` bumps minor, `fix` bumps patch; `docs`, `chore`, `test` and `ci` release nothing. While the version is 0.x, breaking changes (`!` or `BREAKING CHANGE`) also bump minor; go to 1.0.0 only by a manual decision. The `version` job computes the next version (config: `.releaserc.json`); after the image is scanned, pushed, signed and verified, the `release` job creates the `vX.Y.Z` tag and GitHub release, and the image gets `X.Y.Z`, `X.Y` and `latest`. A failed scan creates no tag; a docs-only merge pushes only the `main` and sha tags. One-time: the repo has a local seed tag `v0.0.0` on the first commit so the first release is `v0.1.0`; push it with the first push (needs your approval). Not run on GitHub yet.

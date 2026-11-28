@@ -1,6 +1,7 @@
 # Build, validate, scan, publish and sign the plex-check container.
 #   PRs:            lint + tests + build + vulnerability scan (nothing is published)
-#   main / v* tags: the same, then push to GHCR, attach SBOM + provenance, sign with cosign (keyless), verify the signature
+#   main: the same, then push to GHCR, attach SBOM + provenance, sign with cosign (keyless), verify the signature,
+#         and only then (if a feat/fix since the last tag) create the vX.Y.Z tag + GitHub release. Failed scan = no tag.
 name: plex-check-image
 
 on:
@@ -8,7 +9,6 @@ on:
     paths: ["plex-check/**", ".github/workflows/plex-check-image.yml"]
   push:
     branches: [main]
-    tags: ["v*"]
     paths: ["plex-check/**", ".github/workflows/plex-check-image.yml"]
   workflow_dispatch:
 
@@ -23,6 +23,42 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}/plex-check
 
 jobs:
+  # Computes the next version from Conventional Commits (squash merge: PR title = commit). No side effects.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.v.outputs.new_release_published }}
+      version: ${{ steps.v.outputs.new_release_version }}
+      minor: ${{ steps.m.outputs.minor }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - id: v
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: cycjimmy/semantic-release-action@ad51787758d9654d5a75150a89a6fa9b3ccef95e # v8.1.4
+        with:
+          dry_run: true
+          semantic_version: 24
+          extra_plugins: conventional-changelog-conventionalcommits@8
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - id: m
+        env:
+          V: ${{ steps.v.outputs.new_release_version }}
+        run: echo "minor=${V%.*}" >> "$GITHUB_OUTPUT"
+
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      # A non-conventional squash title would silently mean "no release".
+      - name: PR title is a Conventional Commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          printf '%s\n' "$TITLE" | grep -Eq '^(feat|fix|docs|chore|test|ci|refactor|perf|build|style)(\([^)]+\))?!?: .+' \
+            || { echo "PR title must look like 'feat(scope): summary' (got: $TITLE)"; exit 1; }
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -62,7 +98,7 @@ jobs:
         run: plex-check/smoke/smoke.sh --docker
 
   build:
-    needs: [lint, test]
+    needs: [lint, test, version]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -79,12 +115,14 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.IMAGE }}
+          flavor: latest=false
           tags: |
             type=ref,event=branch
             type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
             type=sha
+            type=raw,value=${{ needs.version.outputs.version }},enable=${{ needs.version.outputs.release == 'true' }}
+            type=raw,value=${{ needs.version.outputs.minor }},enable=${{ needs.version.outputs.release == 'true' }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.release == 'true' }}
 
       # Build once locally and scan with two scanners BEFORE anything is published; both must pass.
       - name: build (amd64, local)
@@ -181,3 +219,18 @@ jobs:
             echo '```'
             echo "Verify: \`cosign verify $ref --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github.com/${GITHUB_REPOSITORY}/\\.github/workflows/plex-check-image\\.yml@'\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Last on purpose: a failed scan, push or signature leaves no tag.
+  release:
+    needs: [version, build]
+    if: github.event_name == 'push' && needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: tag and GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ needs.version.outputs.version }}
+        run: gh release create "v$V" --target "$GITHUB_SHA" --title "v$V" --generate-notes
