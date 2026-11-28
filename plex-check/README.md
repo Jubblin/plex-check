@@ -88,7 +88,7 @@ Needs `PROM_FILE` set on `plex-check` (it is in the example). Ports are bound to
 
 1. **lint:** shellcheck, hadolint, compose files parse, Trivy secret + misconfiguration scan of the repo.
 2. **test:** `smoke/smoke.sh` for the script and `smoke/smoke.sh --docker` for the built image, against a fake Plex.
-3. **build:** build once and scan it with Trivy (fixable HIGH/CRITICAL fails the run; results go to the Security tab). Only then, on `main` and `v*` tags (never PRs): push multi-arch to `ghcr.io/<owner>/<repo>/plex-check` with an SBOM and max-detail provenance, sign the digest with cosign keyless (GitHub OIDC, no keys to manage), and verify the signature before finishing.
+3. **build:** build once and scan it with Trivy **and** Grype (either one finding a fixable HIGH/CRITICAL vulnerability fails the run; both reports go to the Security tab). Two scanners use different databases, so each can catch what the other misses, and they will sometimes disagree. Only then, on `main` and `v*` tags (never PRs): push multi-arch to `ghcr.io/<owner>/<repo>/plex-check` with an SBOM and max-detail provenance, sign the digest with cosign keyless (GitHub OIDC, no keys to manage), and verify the signature before finishing.
 
 Use it by digest and verify first:
 

@@ -83,7 +83,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha
 
-      # Build once locally and scan BEFORE anything is published.
+      # Build once locally and scan with two scanners BEFORE anything is published; both must pass.
       - name: build (amd64, local)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -98,7 +98,15 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
-      - name: scan report for code scanning
+      - name: vulnerability scan 2 - Grype (fails on fixable HIGH/CRITICAL)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: plex-check:scan
+          severity-cutoff: high
+          only-fixed: true
+          fail-build: true
+          output-format: table
+      - name: scan reports for code scanning
         if: always()
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -106,10 +114,22 @@ jobs:
           format: sarif
           output: trivy.sarif
           exit-code: "0"
-      - name: upload scan report
+      - name: grype report
+        if: always()
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: plex-check:scan
+          fail-build: false
+          output-format: sarif
+          output-file: grype.sarif
+      - name: upload scan reports
         if: always() && github.event.pull_request.head.repo.fork != true
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with: { sarif_file: trivy.sarif }
+        with: { sarif_file: trivy.sarif, category: trivy }
+      - name: upload grype report
+        if: always() && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with: { sarif_file: grype.sarif, category: grype }
 
       # Publish only from main / tags, never from PRs.
       - name: log in to GHCR
