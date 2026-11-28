@@ -24,4 +24,4 @@ Set `WEBHOOK_URL` (e.g. in `.env`) to get one POST when `plex-autoheal` hits its
 
 Recheck one item: `plex-check.sh --file "/data/Movies/X (2020)/X.mkv"` (path as Plex sees it) or `--item <ratingKey>`. `--file` relies on Plex's `file` filter and says so if it finds nothing; `--item` always works (the ratingKey is in Plex's URLs, `.../metadata/<key>`).
 
-`DRY_RUN=1` (in `.env`) makes `plex-autoheal` only log `DRY RUN: ... would restart plex` once per unhealthy spell: nothing is restarted, nothing counts toward the cap, and no webhook is sent. Use it to see the check's behaviour before trusting it with restarts.
+`DRY_RUN=1` (in `.env`) makes `plex-autoheal` only log `DRY RUN: ... would restart plex` once per unhealthy spell: nothing is restarted and nothing counts toward the cap. If `WEBHOOK_URL` is set it sends one test message at startup, so you can confirm the webhook works before it matters. Use it to see the check's behaviour before trusting it with restarts.

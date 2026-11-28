@@ -44,7 +44,14 @@ services:
       - sh
       - -c
       - |
+        notify() {
+          echo "$$1"
+          [ -n "$$WEBHOOK_URL" ] || return 0
+          command -v curl >/dev/null || apk add --no-cache -q curl
+          curl -fsS -m 15 -H 'Content-Type: application/json' -d "{\"text\":\"$$1\",\"content\":\"$$1\"}" "$$WEBHOOK_URL" || echo "warn: webhook failed"
+        }
         touch /state/restarts; capped=; dryseen=
+        [ "$$DRY_RUN" = 1 ] && notify "plex-autoheal DRY RUN: webhook test (nothing will be restarted)"
         while sleep 60; do
           [ "$$(docker inspect -f '{{.State.Health.Status}}' plex-check)" = unhealthy ] || { capped=; dryseen=; continue; }
           s=$$(docker inspect -f '{{.State.StartedAt}}' plex)
@@ -54,12 +61,7 @@ services:
           awk -v n=$$now '$$1 > n-86400' /state/restarts > /state/r.new; mv /state/r.new /state/restarts
           if [ "$$(wc -l < /state/restarts)" -ge "$$MAX_RESTARTS" ]; then
             if [ -z "$$capped" ]; then
-              m="plex-autoheal: restart cap ($$MAX_RESTARTS per 24h) reached, plex is still unhealthy. Fix it manually."
-              echo "$$m"
-              if [ -n "$$WEBHOOK_URL" ]; then
-                command -v curl >/dev/null || apk add --no-cache -q curl
-                curl -fsS -m 15 -H 'Content-Type: application/json' -d "{\"text\":\"$$m\",\"content\":\"$$m\"}" "$$WEBHOOK_URL" || echo "warn: webhook failed"
-              fi
+              notify "plex-autoheal: restart cap ($$MAX_RESTARTS per 24h) reached, plex is still unhealthy. Fix it manually."
             fi
             capped=1; continue
           fi
