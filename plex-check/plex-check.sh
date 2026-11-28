@@ -65,19 +65,20 @@ curl_reason() {
 # check_item NAME RATINGKEY TOTAL: file exists, readable, first 1 KB streams
 check_item() {
   n=$1; rk=$2
+  ff() { fail "$n" "$1 [recheck: --item $rk]"; }
   get "/library/metadata/$rk?checkFiles=1"
   part=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].Media[0].Part[0] // empty')
-  [ -n "$part" ] || { fail "$n" "item $rk has no media part (metadata only/corrupt)"; return; }
+  [ -n "$part" ] || { ff "item $rk has no media part (metadata only/corrupt)"; return; }
   key=$(echo "$part" | jq -r .key); file=$(echo "$part" | jq -r .file)
-  [ "$(echo "$part" | jq -r '.exists // true')" = true ] || { fail "$n" "file missing on disk: $file (volume unmounted / path mismatch / deleted)"; return; }
-  [ "$(echo "$part" | jq -r '.accessible // true')" = true ] || { fail "$n" "file not readable by Plex: $file (permissions / PUID,PGID)"; return; }
+  [ "$(echo "$part" | jq -r '.exists // true')" = true ] || { ff "file missing on disk: $file (volume unmounted / path mismatch / deleted)"; return; }
+  [ "$(echo "$part" | jq -r '.accessible // true')" = true ] || { ff "file not readable by Plex: $file (permissions / PUID,PGID)"; return; }
   # 3. actually stream bytes
   RANGE=0-1023 get "$key"
   size=$(wc -c </tmp/body)
   if [ "$C" = 200 ] || [ "$C" = 206 ]; then
-    [ "$size" -gt 0 ] && ok "$n" "served $size bytes of $file in ${T}s (items: $3)" || fail "$n" "HTTP $C but empty body: $file (stale NFS/SMB handle?)"
+    [ "$size" -gt 0 ] && ok "$n" "served $size bytes of $file in ${T}s (items: $3)" || ff "HTTP $C but empty body: $file (stale NFS/SMB handle?)"
   else
-    fail "$n" "stream HTTP $C $(curl_reason) for $file"
+    ff "stream HTTP $C $(curl_reason) for $file"
   fi
 }
 
