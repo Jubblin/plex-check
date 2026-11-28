@@ -1,14 +1,23 @@
 #!/bin/sh
 # Checks a Plex server can serve content from each library, and says why not.
-# Usage: plex-check.sh [--all] [--json]   (PROM_FILE=path also writes Prometheus metrics; SEED=n repeats a sample)   (--all samples SAMPLE items per library, default 5; otherwise 1)
+# Usage: plex-check.sh [--all] [--json] [--file PATH | --item RATINGKEY]   (PROM_FILE=path also writes Prometheus metrics; SEED=n repeats a sample)   (--all samples SAMPLE items per library, default 5; otherwise 1)
 # Env: PLEX_URL (default http://plex:32400), PLEX_TOKEN (required), TIMEOUT (default 15s)
 # Exit: 0 all libraries serve, 1 any failure.
 PLEX_URL=${PLEX_URL:-http://plex:32400}
 TIMEOUT=${TIMEOUT:-15}
 SAMPLE=1; json=0; all=
-for a in "$@"; do
-  case $a in --all) all=--all; SAMPLE=${SAMPLE_SIZE:-5};; --json) json=1;; *) echo "unknown arg $a"; exit 2;; esac
+while [ $# -gt 0 ]; do
+  case $1 in
+    --all) all=--all; SAMPLE=${SAMPLE_SIZE:-5};;
+    --json) json=1;;
+    --file) FILE_ARG=$2; shift;;   # path as Plex sees it
+    --item) ITEM_ARG=$2; shift;;   # Plex ratingKey
+    *) echo "unknown arg $1"; exit 2;;
+  esac
+  shift
 done
+case $ITEM_ARG in *[!0-9]*) echo "--item must be a ratingKey number"; exit 2;; esac
+export FILE_ARG ITEM_ARG
 # Same SEED + same library contents = same sample. Random if unset; always reported.
 SEED=${SEED:-$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')}; export SEED
 # Prometheus textfile (node_exporter --collector.textfile.directory): set PROM_FILE=/dir/plex_check.prom
@@ -53,6 +62,25 @@ curl_reason() {
   esac
 }
 
+# check_item NAME RATINGKEY TOTAL: file exists, readable, first 1 KB streams
+check_item() {
+  n=$1; rk=$2
+  get "/library/metadata/$rk?checkFiles=1"
+  part=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].Media[0].Part[0] // empty')
+  [ -n "$part" ] || { fail "$n" "item $rk has no media part (metadata only/corrupt)"; return; }
+  key=$(echo "$part" | jq -r .key); file=$(echo "$part" | jq -r .file)
+  [ "$(echo "$part" | jq -r '.exists // true')" = true ] || { fail "$n" "file missing on disk: $file (volume unmounted / path mismatch / deleted)"; return; }
+  [ "$(echo "$part" | jq -r '.accessible // true')" = true ] || { fail "$n" "file not readable by Plex: $file (permissions / PUID,PGID)"; return; }
+  # 3. actually stream bytes
+  RANGE=0-1023 get "$key"
+  size=$(wc -c </tmp/body)
+  if [ "$C" = 200 ] || [ "$C" = 206 ]; then
+    [ "$size" -gt 0 ] && ok "$n" "served $size bytes of $file in ${T}s (items: $3)" || fail "$n" "HTTP $C but empty body: $file (stale NFS/SMB handle?)"
+  else
+    fail "$n" "stream HTTP $C $(curl_reason) for $file"
+  fi
+}
+
 # 1. reachable (unauthenticated endpoint)
 curl_id=$(curl -sS -m "$TIMEOUT" -o /dev/null -w '%{http_code}' "$PLEX_URL/identity" 2>/tmp/err); X=$?
 if [ $X -ne 0 ]; then fail reach "$(curl_reason)"; exit 1; fi
@@ -72,6 +100,24 @@ ids=$(echo "$B" | jq -r '.MediaContainer.Directory[]? | "\(.type)|\(.key)|\(.tit
 get /activities
 scans=$(echo "$B" | jq -r '[.MediaContainer.Activity[]? | select(.type|test("scan"))] | length' 2>/dev/null)
 
+if [ -n "$ITEM_ARG$FILE_ARG" ]; then
+  rk=$ITEM_ARG
+  if [ -z "$rk" ]; then
+    enc=$(jq -rn --arg p "$FILE_ARG" '$p|@uri')
+    for l in $(echo "$ids" | cut -d'|' -f1,2 | tr '|' ':'); do
+      ltype=${l%%:*}; id=${l##*:}
+      case $ltype in show) q="&type=4";; artist) q="&type=10";; *) q=;; esac
+      get "/library/sections/$id/all?file=$enc&X-Plex-Container-Size=1$q"
+      rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey // empty' 2>/dev/null)
+      [ -n "$rk" ] && break
+    done
+    [ -n "$rk" ] || { fail file "not found in Plex: $FILE_ARG (not scanned, path differs from Plex's view, or filter unsupported: try --item <ratingKey>)"; exit 1; }
+  fi
+  check_item "item[$rk]" "$rk" direct
+  [ $fails -eq 0 ] && echo "file serving"
+  exit $((fails > 0))
+fi
+
 echo "$ids" | while IFS='|' read -r ltype id title; do
   n="lib[$title]"
   # sample episodes/tracks directly, not shows/artists
@@ -89,20 +135,7 @@ echo "$ids" | while IFS='|' read -r ltype id title; do
     i=$((i+1)); off=$(echo "$offs" | sed -n "${i}p")   # distinct random offsets
     get "/library/sections/$id/all?X-Plex-Container-Start=$off&X-Plex-Container-Size=1$q"
     rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey')
-    get "/library/metadata/$rk?checkFiles=1"
-    part=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].Media[0].Part[0] // empty')
-    [ -n "$part" ] || { fail "$n" "item $rk has no media part (metadata only/corrupt)"; continue; }
-    key=$(echo "$part" | jq -r .key); file=$(echo "$part" | jq -r .file)
-    [ "$(echo "$part" | jq -r '.exists // true')" = true ] || { fail "$n" "file missing on disk: $file (volume unmounted / path mismatch / deleted)"; continue; }
-    [ "$(echo "$part" | jq -r '.accessible // true')" = true ] || { fail "$n" "file not readable by Plex: $file (permissions / PUID,PGID)"; continue; }
-    # 3. actually stream bytes
-    RANGE=0-1023 get "$key"
-    size=$(wc -c </tmp/body)
-    if [ "$C" = 200 ] || [ "$C" = 206 ]; then
-      [ "$size" -gt 0 ] && ok "$n" "served $size bytes of $file in ${T}s (items: $total)" || fail "$n" "HTTP $C but empty body: $file (stale NFS/SMB handle?)"
-    else
-      fail "$n" "stream HTTP $C $(curl_reason) for $file"
-    fi
+    check_item "$n" "$rk" "$total"
   done
 done > /tmp/results
 cat /tmp/results

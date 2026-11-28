@@ -21,3 +21,5 @@ The compose example also has `plex-autoheal`, which restarts the `plex` containe
 Every run prints its seed (`seed=123` in text, `"seed"` in `--json`, `plex_check_seed` in Prometheus). To re-check the same items: `-e SEED=123`. Only reproducible while the library contents are unchanged.
 
 Set `WEBHOOK_URL` (e.g. in `.env`) to get one POST when `plex-autoheal` hits its restart cap. The body is `{"text": "...", "content": "..."}`, which Slack, Mattermost and Discord incoming webhooks accept. It installs `curl` on first use, so the container needs internet access at that moment.
+
+Recheck one item: `plex-check.sh --file "/data/Movies/X (2020)/X.mkv"` (path as Plex sees it) or `--item <ratingKey>`. `--file` relies on Plex's `file` filter and says so if it finds nothing; `--item` always works (the ratingKey is in Plex's URLs, `.../metadata/<key>`).
