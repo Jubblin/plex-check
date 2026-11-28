@@ -1,5 +1,5 @@
 # Sidecar whose health status is the result of plex-check.sh (healthy = every library serves).
-# Inspect: docker inspect --format '{{json .State.Health.Log}}' plex-check
+# Latest result as JSON: docker inspect plex-check | jq -r '.[0].State.Health.Log[-1].Output' | jq .
 services:
   plex:
     image: lscr.io/linuxserver/plex
@@ -14,7 +14,7 @@ services:
       PLEX_URL: http://plex:32400
       PLEX_TOKEN: ${PLEX_TOKEN:?set PLEX_TOKEN in .env}
     healthcheck:
-      test: ["CMD", "/plex-check.sh", "--all"]
+      test: ["CMD", "/plex-check.sh", "--all", "--json"]
       interval: 5m
       timeout: 2m          # must exceed TIMEOUT (15s) x items checked
       retries: 2           # tolerate one transient failure
