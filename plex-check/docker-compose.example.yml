@@ -33,6 +33,7 @@ services:
     depends_on: [plex-check]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - autoheal-state:/state   # restart timestamps survive recreation
     environment:
       MAX_RESTARTS: 3   # per rolling 24h; then it stops and leaves Plex alone
       COOLDOWN: 900   # seconds; > check interval x retries, stops a restart loop while Plex warms up
@@ -40,22 +41,23 @@ services:
       - sh
       - -c
       - |
-        touch /tmp/restarts; capped=
+        touch /state/restarts; capped=
         while sleep 60; do
           [ "$$(docker inspect -f '{{.State.Health.Status}}' plex-check)" = unhealthy ] || { capped=; continue; }
           s=$$(docker inspect -f '{{.State.StartedAt}}' plex)
           up=$$(( $$(date +%s) - $$(date -u -D '%Y-%m-%dT%H:%M:%S' -d "$${s%%.*}" +%s) ))
           [ "$$up" -gt "$$COOLDOWN" ] || continue
           now=$$(date +%s)
-          awk -v n=$$now '$$1 > n-86400' /tmp/restarts > /tmp/r.new; mv /tmp/r.new /tmp/restarts
-          if [ "$$(wc -l < /tmp/restarts)" -ge "$$MAX_RESTARTS" ]; then
+          awk -v n=$$now '$$1 > n-86400' /state/restarts > /state/r.new; mv /state/r.new /state/restarts
+          if [ "$$(wc -l < /state/restarts)" -ge "$$MAX_RESTARTS" ]; then
             [ -n "$$capped" ] || echo "restart cap ($$MAX_RESTARTS per 24h) reached: leaving plex alone, fix it manually"
             capped=1; continue
           fi
-          echo $$now >> /tmp/restarts
+          echo $$now >> /state/restarts
           echo "plex-check unhealthy, plex up $${up}s: restarting plex"
           docker restart plex
         done
 
 volumes:
   promtext:
+  autoheal-state:
