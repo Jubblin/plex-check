@@ -56,9 +56,10 @@ echo "$ids" | while IFS='|' read -r id title; do
     fail "$n" "library empty${scans:+ ($scans scan(s) running, wait)}: path not mounted in Plex container, or not scanned"; continue
   fi
   cnt=$SAMPLE; [ "$cnt" -gt "$total" ] && cnt=$total
+  offs=$(awk -v s="$(od -An -N4 -tu4 /dev/urandom)" -v t=$total -v c=$cnt 'BEGIN{srand(s); while(n<c){r=int(rand()*t); if(!(r in u)){u[r]; print r; n++}}}')
   i=0
   while [ $i -lt "$cnt" ]; do
-    off=$(( $(od -An -N4 -tu4 /dev/urandom) % total )); i=$((i+1))   # random; repeats possible
+    i=$((i+1)); off=$(echo "$offs" | sed -n "${i}p")   # distinct random offsets
     get "/library/sections/$id/all?X-Plex-Container-Start=$off&X-Plex-Container-Size=1"
     rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey')
     type=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].type')
