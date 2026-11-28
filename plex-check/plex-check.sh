@@ -1,0 +1,78 @@
+#!/bin/sh
+# Checks a Plex server can serve content from each library, and says why not.
+# Env: PLEX_URL (default http://plex:32400), PLEX_TOKEN (required), TIMEOUT (default 15s)
+# Exit: 0 all libraries serve, 1 any failure.
+PLEX_URL=${PLEX_URL:-http://plex:32400}
+TIMEOUT=${TIMEOUT:-15}
+[ -n "$PLEX_TOKEN" ] || { echo "FAIL config: PLEX_TOKEN not set"; exit 2; }
+fails=0
+fail() { echo "FAIL $1: $2"; fails=$((fails+1)); }
+ok()   { echo "ok   $1: $2"; }
+
+# get PATH -> body in $B, http code in $C, curl exit in $X, time in $T
+get() {
+  out=$(curl -sS -m "$TIMEOUT" -H 'Accept: application/json' -H "X-Plex-Token: $PLEX_TOKEN" \
+    ${RANGE:+-H "Range: bytes=$RANGE"} -o /tmp/body -w '%{http_code} %{time_total}' "$PLEX_URL$1" 2>/tmp/err)
+  X=$?; C=${out%% *}; T=${out##* }; B=$(head -c 1048576 /tmp/body 2>/dev/null)
+}
+curl_reason() {
+  case $X in
+    6)  echo "DNS: cannot resolve host in PLEX_URL (container network/name)";;
+    7)  echo "connection refused: Plex not listening / wrong port / container down";;
+    28) echo "timeout after ${TIMEOUT}s: Plex hung, overloaded, or firewalled";;
+    35|60) echo "TLS error: wrong scheme/cert (try http or fix cert)";;
+    52|56) echo "connection dropped mid-response: Plex crashing/restarting";;
+    *)  echo "curl exit $X: $(cat /tmp/err)";;
+  esac
+}
+
+# 1. reachable (unauthenticated endpoint)
+curl_id=$(curl -sS -m "$TIMEOUT" -o /dev/null -w '%{http_code}' "$PLEX_URL/identity" 2>/tmp/err); X=$?
+if [ $X -ne 0 ]; then fail reach "$(curl_reason)"; exit 1; fi
+[ "$curl_id" = 200 ] && ok reach "/identity 200" || { fail reach "/identity HTTP $curl_id (proxy in front? Plex starting up if 503)"; exit 1; }
+
+# 2. auth + library list
+get /library/sections
+case $C in
+  200) ;;
+  401) fail auth "token rejected (expired/wrong PLEX_TOKEN)"; exit 1;;
+  *)   fail sections "HTTP $C $(curl_reason)"; exit 1;;
+esac
+ids=$(echo "$B" | jq -r '.MediaContainer.Directory[]? | "\(.key)|\(.title)"')
+[ -n "$ids" ] || { fail sections "no libraries (fresh server, or token user has no access)"; exit 1; }
+
+# scans in progress explain empty/slow libraries
+get /activities
+scans=$(echo "$B" | jq -r '[.MediaContainer.Activity[]? | select(.type|test("scan"))] | length' 2>/dev/null)
+
+echo "$ids" | while IFS='|' read -r id title; do
+  n="lib[$title]"
+  get "/library/sections/$id/all?X-Plex-Container-Start=0&X-Plex-Container-Size=1"
+  [ "$C" = 200 ] || { fail "$n" "list HTTP $C ($(curl_reason))"; continue; }
+  total=$(echo "$B" | jq -r '.MediaContainer.totalSize // .MediaContainer.size // 0')
+  if [ "$total" = 0 ]; then
+    fail "$n" "library empty${scans:+ ($scans scan(s) running, wait)}: path not mounted in Plex container, or not scanned"; continue
+  fi
+  rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey')
+  type=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].type')
+  # shows/artists have no media: step down to a leaf
+  case $type in show|artist) get "/library/metadata/$rk/allLeaves?X-Plex-Container-Size=1"; rk=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].ratingKey');; esac
+  get "/library/metadata/$rk?checkFiles=1"
+  part=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].Media[0].Part[0] // empty')
+  [ -n "$part" ] || { fail "$n" "item $rk has no media part (metadata only/corrupt)"; continue; }
+  key=$(echo "$part" | jq -r .key); file=$(echo "$part" | jq -r .file)
+  [ "$(echo "$part" | jq -r '.exists // true')" = true ] || { fail "$n" "file missing on disk: $file (volume unmounted / path mismatch / deleted)"; continue; }
+  [ "$(echo "$part" | jq -r '.accessible // true')" = true ] || { fail "$n" "file not readable by Plex: $file (permissions / PUID,PGID)"; continue; }
+  # 3. actually stream bytes
+  RANGE=0-1023 get "$key"
+  size=$(wc -c </tmp/body)
+  if [ "$C" = 200 ] || [ "$C" = 206 ]; then
+    [ "$size" -gt 0 ] && ok "$n" "served $size bytes of $file in ${T}s (items: $total)" || fail "$n" "HTTP $C but empty body: $file (stale NFS/SMB handle?)"
+  else
+    fail "$n" "stream HTTP $C $(curl_reason) for $file"
+  fi
+done > /tmp/results
+cat /tmp/results
+grep -q '^FAIL' /tmp/results && exit 1
+[ -s /tmp/results ] || exit 1
+echo "all libraries serving"
