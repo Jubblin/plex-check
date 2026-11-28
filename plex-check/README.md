@@ -25,3 +25,37 @@ Set `WEBHOOK_URL` (e.g. in `.env`) to get one POST when `plex-autoheal` hits its
 Recheck one item: `plex-check.sh --file "/data/Movies/X (2020)/X.mkv"` (path as Plex sees it) or `--item <ratingKey>`. `--file` relies on Plex's `file` filter and says so if it finds nothing; `--item` always works (the ratingKey is in Plex's URLs, `.../metadata/<key>`).
 
 `DRY_RUN=1` (in `.env`) makes `plex-autoheal` only log `DRY RUN: ... would restart plex` once per unhealthy spell: nothing is restarted and nothing counts toward the cap. If `WEBHOOK_URL` is set it sends one test message at startup, so you can confirm the webhook works before it matters. Use it to see the check's behaviour before trusting it with restarts.
+
+## Example Prometheus alerts
+
+For use with `PROM_FILE` + node_exporter (check runs every 5 min in the compose example, so `for` spans at least two runs):
+
+```yaml
+groups:
+  - name: plex-check
+    rules:
+      - alert: PlexNotServing
+        expr: plex_check_up == 0
+        for: 10m
+        annotations:
+          summary: "Plex is not serving content (see the check's FAIL lines for the cause)"
+
+      - alert: PlexLibraryFailing
+        expr: plex_check_scope_ok{scope=~"lib\\[.*\\]"} == 0
+        for: 10m
+        annotations:
+          summary: "Plex library {{ $labels.scope }} failing sampled items"
+
+      - alert: PlexLibraryMostlyFailing
+        expr: plex_check_scope_failures / plex_check_scope_samples >= 0.5
+        for: 10m
+        annotations:
+          summary: "Half or more of sampled items fail in {{ $labels.scope }}: likely a mount or permissions problem"
+
+      - alert: PlexCheckStale
+        expr: time() - plex_check_last_run_timestamp_seconds > 900
+        annotations:
+          summary: "plex-check has not written metrics for 15 minutes (the check itself stopped)"
+```
+
+`PlexNotServing` fires for any failure, so `PlexLibraryFailing` mainly adds the library name; drop one if you only want a single page. Libraries are sampled randomly, so a single flaky file can make `PlexLibraryFailing` flap: the `for: 10m` smooths that, and `PlexLibraryMostlyFailing` is the stricter signal.
