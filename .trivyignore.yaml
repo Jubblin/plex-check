@@ -1,0 +1,11 @@
+# Accepted vulnerabilities / findings for Trivy. Process: docs/vulnerability-exceptions.md
+# Every entry needs: id, statement (why, who, link), expired_at (max 90 days out). Expired entries stop applying
+# and the finding fails the build again.
+#
+# vulnerabilities:
+#   - id: CVE-2099-0001
+#     statement: "Not reachable: only affects the X code path; we do not use it. Owner: @someone. Issue: #12"
+#     expired_at: 2027-01-31
+vulnerabilities: []
+secrets: []
+misconfigurations: []

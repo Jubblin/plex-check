@@ -34,6 +34,8 @@ jobs:
         with:
           dockerfile: plex-check/Dockerfile
           failure-threshold: warning
+      - name: Grype exceptions all have a future expiry
+        run: .github/check-grype-expiry.sh
       - name: compose files are valid
         run: |
           cd plex-check
@@ -42,6 +44,7 @@ jobs:
       - name: secrets and misconfiguration in the repo
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          trivyignores: .trivyignore.yaml
           scan-type: fs
           scan-ref: .
           scanners: secret,misconfig
@@ -94,6 +97,7 @@ jobs:
       - name: vulnerability scan (fails on fixable HIGH/CRITICAL)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          trivyignores: .trivyignore.yaml
           image-ref: plex-check:scan
           severity: HIGH,CRITICAL
           ignore-unfixed: true
@@ -101,6 +105,7 @@ jobs:
       - name: vulnerability scan 2 - Grype (fails on fixable HIGH/CRITICAL)
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
+          config: .grype.yaml
           image: plex-check:scan
           severity-cutoff: high
           only-fixed: true
@@ -110,6 +115,7 @@ jobs:
         if: always()
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          trivyignores: .trivyignore.yaml
           image-ref: plex-check:scan
           format: sarif
           output: trivy.sarif
@@ -118,6 +124,7 @@ jobs:
         if: always()
         uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
+          config: .grype.yaml
           image: plex-check:scan
           fail-build: false
           output-format: sarif
