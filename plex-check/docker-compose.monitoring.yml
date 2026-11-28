@@ -1,6 +1,6 @@
 # Overlay: Prometheus + node_exporter + Grafana with the dashboard and alert rules pre-provisioned.
 #   docker compose -f docker-compose.example.yml -f docker-compose.monitoring.yml up -d
-# Needs GRAFANA_PASSWORD in .env. Grafana: http://localhost:3000 (user admin). Prometheus: http://localhost:9090
+# Needs GRAFANA_PASSWORD and ALERT_WEBHOOK_URL in .env. Grafana: http://localhost:3000 (user admin). Prometheus: http://localhost:9090
 services:
   node-exporter:
     image: prom/node-exporter
@@ -13,11 +13,19 @@ services:
   prometheus:
     image: prom/prometheus
     restart: unless-stopped
-    depends_on: [node-exporter]
+    depends_on: [node-exporter, alertmanager]
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
-    ports: ["127.0.0.1:9090:9090"]   # no alert delivery: add an Alertmanager to be notified
+    ports: ["127.0.0.1:9090:9090"]
+
+  alertmanager:
+    image: prom/alertmanager
+    restart: unless-stopped
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    secrets: [alert_webhook_url]
+    ports: ["127.0.0.1:9093:9093"]
 
   grafana:
     image: grafana/grafana
@@ -30,3 +38,7 @@ services:
       - ./monitoring/grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/plex-check.yml:ro
       - ./grafana-dashboard.json:/var/lib/grafana/dashboards/plex-check.json:ro
     ports: ["127.0.0.1:3000:3000"]
+
+secrets:
+  alert_webhook_url:
+    environment: ALERT_WEBHOOK_URL   # needs Compose v2.23+; value must be set or the stack won't start

@@ -80,4 +80,4 @@ Import `grafana-dashboard.json` (Dashboards → Import) and pick your Prometheus
     echo GRAFANA_PASSWORD=choose-one >> .env
     docker compose -f docker-compose.example.yml -f docker-compose.monitoring.yml up -d
 
-Needs `PROM_FILE` set on `plex-check` (it is in the example). Ports are bound to localhost. Alerts show in Prometheus; notifying anyone needs an Alertmanager, which isn't included. Not run against Docker yet.
+Needs `PROM_FILE` set on `plex-check` (it is in the example). Ports are bound to localhost. Alerts go to Alertmanager, which POSTs to `ALERT_WEBHOOK_URL` (set it in `.env`; read from a Compose secret, so it isn't in any file) when an alert fires and when it resolves, repeating every 4h while firing. Alertmanager sends **its own JSON format**, not Slack/Discord's `{"text":...}`: point it at something that accepts generic webhooks (n8n, Home Assistant, a small relay) or a Slack/Discord adapter. Requires Compose v2.23+ for the env-based secret. Not run against Docker yet. (`WEBHOOK_URL` for `plex-autoheal` is separate and uses the simple text format.)
