@@ -1,6 +1,7 @@
 #!/bin/sh
 # Checks a Plex server can serve content from each library, and says why not.
-# Usage: plex-check.sh [--all] [--json] [--file PATH | --item RATINGKEY]   (PROM_FILE=path also writes Prometheus metrics; SEED=n repeats a sample)   (--all samples SAMPLE items per library, default 5; otherwise 1)
+# Usage: plex-check.sh [--all] [--json] [--photos] [--file PATH | --item RATINGKEY]   (PROM_FILE=path also writes Prometheus metrics; SEED=n repeats a sample)   (--all samples SAMPLE items per library, default 5; otherwise 1)
+# Photo libraries are skipped (printed as SKIP) unless --photos or PLEX_INCLUDE_PHOTOS=1.
 # Env: PLEX_URL (default http://plex:32400), PLEX_TOKEN (required), TIMEOUT (default 15s)
 # Exit: 0 all libraries serve, 1 any failure.
 PLEX_URL=${PLEX_URL:-http://plex:32400}
@@ -10,6 +11,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     --all) all=--all; SAMPLE=${SAMPLE_SIZE:-5};;
     --json) json=1;;
+    --photos) PLEX_INCLUDE_PHOTOS=1;;
     --file) FILE_ARG=$2; shift;;   # path as Plex sees it
     --item) ITEM_ARG=$2; shift;;   # Plex ratingKey
     *) echo "unknown arg $1"; exit 2;;
@@ -17,7 +19,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 case $ITEM_ARG in *[!0-9]*) echo "--item must be a ratingKey number"; exit 2;; esac
-export FILE_ARG ITEM_ARG
+export FILE_ARG ITEM_ARG PLEX_INCLUDE_PHOTOS
 # Same SEED + same library contents = same sample. Random if unset; always reported.
 SEED=${SEED:-$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')}; export SEED
 # Prometheus textfile (node_exporter --collector.textfile.directory): set PROM_FILE=/dir/plex_check.prom
@@ -123,6 +125,7 @@ fi
 
 echo "$ids" | while IFS='|' read -r ltype id title; do
   n="lib[$title]"
+  if [ "$ltype" = photo ] && [ "${PLEX_INCLUDE_PHOTOS:-0}" != 1 ]; then echo "SKIP $n: photo library (use --photos or PLEX_INCLUDE_PHOTOS=1 to check it)"; continue; fi
   # sample episodes/tracks directly, not shows/artists
   case $ltype in show) q="&type=4";; artist) q="&type=10";; *) q=;; esac
   get "/library/sections/$id/all?X-Plex-Container-Start=0&X-Plex-Container-Size=1$q"

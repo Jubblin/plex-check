@@ -12,7 +12,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs "$URL/identity" >/dev/null 2>&1 && br
 if [ "$1" = --docker ]; then
   docker build -q -t plex-check-smoke .. >/dev/null || exit 2
   chmod 777 "$D"   # the image runs as a non-root user and writes the prom file here
-  run() { docker run --rm --network host -v "$D:/out" -e PLEX_URL -e PLEX_TOKEN -e SEED -e SAMPLE_SIZE \
+  run() { docker run --rm --network host -v "$D:/out" -e PLEX_URL -e PLEX_TOKEN -e SEED -e SAMPLE_SIZE -e PLEX_INCLUDE_PHOTOS \
             ${PROM_FILE:+-e PROM_FILE=/out/p.prom} plex-check-smoke "$@"; }
 else
   run() { sh ../plex-check.sh "$@"; }
@@ -30,6 +30,11 @@ export PLEX_URL=$URL PLEX_TOKEN=good TIMEOUT=5
 
 mode ok
 t "healthy: all libraries serve"   0 'ok +lib\[Movies\]'
+t "photo library skipped by default" 0 'SKIP +lib\[Photos\]|SKIP lib\[Photos\]'
+t "photo skipped: not in --json checks" 0 '"ok":true' --json
+[ "$(run --json | grep -c Photos)" = 0 ] && { pass=$((pass+1)); echo "PASS skipped photos not counted"; } || { failn=$((failn+1)); echo "FAIL skipped photos leaked into --json"; }
+PLEX_INCLUDE_PHOTOS=1 t "PLEX_INCLUDE_PHOTOS=1 checks photos" 0 'ok +lib\[Photos\]'
+t "--photos checks photos"         0 'ok +lib\[Photos\]' --photos
 t "healthy: summary line"          0 'all libraries serving'
 t "healthy --all: 5 per library"   0 'all libraries serving' --all
 n=$(run --all 2>&1 | grep -c '^ok .*lib\[')

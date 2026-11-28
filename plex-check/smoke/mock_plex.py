@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlparse, parse_qs
 
 TOKEN, MODE, TOTAL = "good", {"v": "ok"}, 50
-LIBS = [("1", "movie", "Movies"), ("2", "show", "TV")]
+LIBS = [("1", "movie", "Movies"), ("2", "show", "TV"), ("3", "photo", "Photos")]
 
 def item_rk(lib, n): return 100 * int(lib) + n + 1  # rk 101.. for Movies, 201.. for TV
 
