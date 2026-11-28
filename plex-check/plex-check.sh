@@ -72,8 +72,8 @@ check_item() {
   part=$(echo "$B" | jq -r '.MediaContainer.Metadata[0].Media[0].Part[0] // empty')
   [ -n "$part" ] || { ff "item $rk has no media part (metadata only/corrupt)"; return; }
   key=$(echo "$part" | jq -r .key); file=$(echo "$part" | jq -r .file)
-  [ "$(echo "$part" | jq -r '.exists // true')" = true ] || { ff "file missing on disk: $file (volume unmounted / path mismatch / deleted)"; return; }
-  [ "$(echo "$part" | jq -r '.accessible // true')" = true ] || { ff "file not readable by Plex: $file (permissions / PUID,PGID)"; return; }
+  [ "$(echo "$part" | jq -r '.exists != false')" = true ] || { ff "file missing on disk: $file (volume unmounted / path mismatch / deleted)"; return; }
+  [ "$(echo "$part" | jq -r '.accessible != false')" = true ] || { ff "file not readable by Plex: $file (permissions / PUID,PGID)"; return; }
   # 3. actually stream bytes
   RANGE=0-1023 get "$key"
   size=$(wc -c </tmp/body)

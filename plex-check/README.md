@@ -64,3 +64,7 @@ groups:
 ```
 
 `PlexNotServing` fires for any failure, so `PlexLibraryFailing` mainly adds the library name; drop one if you only want a single page. Libraries are sampled randomly, so a single flaky file can make `PlexLibraryFailing` flap: the `for: 10m` smooths that, and `PlexLibraryMostlyFailing` is the stricter signal. `PlexAutohealCapReached` needs `plex-autoheal` (it writes `plex_autoheal.prom` next to the check's file) and only fires while Plex is still down, so it clears once Plex recovers even though the restart count takes 24h to age out.
+
+## Smoke test
+
+`plex-check/smoke/smoke.sh` runs the check against a fake Plex (`smoke/mock_plex.py`) in healthy, missing-file, empty-library, bad-token, server-down and bad-argument cases, and asserts exit codes, `FAIL` reasons, `--json`, Prometheus output, `--file`/`--item`, `--all` and `SEED` behaviour. Needs `python3`, `curl`, `jq`. `smoke/smoke.sh --docker` tests the built image instead and lints the compose file (needs Docker). It does not start autoheal or a real Plex.
