@@ -26,15 +26,16 @@ services:
 
   # Restarts Plex when plex-check is unhealthy. (willfarrell/autoheal can't be used:
   # it restarts the unhealthy container itself, which here is plex-check, not Plex.)
-  # SECURITY: the Docker socket is root-equivalent on the host.
+  # Talks to Docker through docker-proxy (below) instead of the raw socket.
   plex-autoheal:
     image: docker:cli
     restart: unless-stopped
-    depends_on: [plex-check]
+    depends_on: [plex-check, docker-proxy]
+    networks: [autoheal]
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
       - autoheal-state:/state   # restart timestamps survive recreation
     environment:
+      DOCKER_HOST: tcp://docker-proxy:2375
       MAX_RESTARTS: 3   # per rolling 24h; then it stops and leaves Plex alone
       COOLDOWN: 900   # seconds; > check interval x retries, stops a restart loop while Plex warms up
     command:
@@ -57,6 +58,22 @@ services:
           echo "plex-check unhealthy, plex up $${up}s: restarting plex"
           docker restart plex
         done
+
+  # Filters the Docker API: read containers (inspect) + restart/stop/kill. No create, exec, images, volumes.
+  # Restart permission is not per-container: it can restart any container, but cannot take over the host.
+  docker-proxy:
+    image: tecnativa/docker-socket-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      ALLOW_RESTARTS: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [autoheal]
+
+networks:
+  autoheal:
+    internal: true   # only plex-autoheal and docker-proxy; not reachable from Plex
 
 volumes:
   promtext:
