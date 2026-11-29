@@ -3,7 +3,7 @@
 # Needs GRAFANA_PASSWORD and ALERT_WEBHOOK_URL in .env. Grafana: http://localhost:3000 (user admin). Prometheus: http://localhost:9090
 services:
   node-exporter:
-    image: prom/node-exporter
+    image: prom/node-exporter@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
     restart: unless-stopped
     command:
       - --collector.textfile.directory=/prom
@@ -11,7 +11,7 @@ services:
       - promtext:/prom:ro   # written by plex-check (and plex-autoheal)
 
   prometheus:
-    image: prom/prometheus
+    image: prom/prometheus@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
     restart: unless-stopped
     depends_on: [node-exporter, alertmanager]
     volumes:
@@ -20,7 +20,7 @@ services:
     ports: ["127.0.0.1:9090:9090"]
 
   alertmanager:
-    image: prom/alertmanager
+    image: prom/alertmanager@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     restart: unless-stopped
     volumes:
       - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
@@ -28,7 +28,7 @@ services:
     ports: ["127.0.0.1:9093:9093"]
 
   grafana:
-    image: grafana/grafana
+    image: grafana/grafana@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     restart: unless-stopped
     depends_on: [prometheus]
     environment:
