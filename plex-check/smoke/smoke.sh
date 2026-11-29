@@ -12,7 +12,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs "$URL/identity" >/dev/null 2>&1 && br
 if [ "$1" = --docker ]; then
   docker build -q -t plex-check-smoke .. >/dev/null || exit 2
   chmod 777 "$D"   # the image runs as a non-root user and writes the prom file here
-  run() { docker run --rm --network host -v "$D:/out" -e PLEX_URL -e PLEX_TOKEN -e SEED -e SAMPLE_SIZE -e PLEX_INCLUDE_PHOTOS \
+  run() { docker run --rm --network host -v "$D:/out" -e PLEX_URL -e PLEX_TOKEN -e SEED -e SAMPLE_SIZE -e PLEX_INCLUDE_PHOTOS -e LOG_STDOUT \
             ${PROM_FILE:+-e PROM_FILE=/out/p.prom} plex-check-smoke "$@"; }
 else
   run() { sh ../plex-check.sh "$@"; }
@@ -58,6 +58,22 @@ t "--json shape"                   1 '"ok":false.*"seed":[0-9]+.*"status":"fail"
 PROM_FILE=$D/p.prom t "prom file written" 1 'FAIL' 
 grep -q 'plex_check_up 0' "$D/p.prom" && grep -q 'plex_check_scope_failures{scope="lib\[TV\]"} 1' "$D/p.prom" \
   && { pass=$((pass+1)); echo "PASS prometheus metrics"; } || { failn=$((failn+1)); echo "FAIL prometheus metrics"; cat "$D/p.prom" 2>&1 | sed 's/^/     /'; }
+
+if [ "$1" != --docker ]; then  # the log target is a file here; /proc/1/fd/1 in a real container is untested
+  L=$D/run.log; : > "$L"; export PLEX_LOG_TO=$L
+  mode ok; run --json >/dev/null
+  [ ! -s "$L" ] && { pass=$((pass+1)); echo "PASS no log line unless LOG_STDOUT=1"; } || { failn=$((failn+1)); echo "FAIL logged without LOG_STDOUT=1"; }
+  LOG_STDOUT=1 run --json >/dev/null
+  [ "$(wc -l < "$L")" = 1 ] && grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z plex-check ok libs=2 checked=2 skipped=1 seed=[0-9]+ took=[0-9]+s$' "$L" \
+    && { pass=$((pass+1)); echo "PASS one ok log line"; } || { failn=$((failn+1)); echo "FAIL ok log line"; sed 's/^/     /' "$L"; }
+  : > "$L"; mode missing; LOG_STDOUT=1 run --all --json >/dev/null
+  grep -q 'plex-check FAIL seed=[0-9]' "$L" && grep -q 'FAIL lib\[TV\]: file missing on disk' "$L" \
+    && { pass=$((pass+1)); echo "PASS failing run logs FAIL lines"; } || { failn=$((failn+1)); echo "FAIL failure log"; sed 's/^/     /' "$L"; }
+  : > "$L"; LOG_STDOUT=1 PLEX_URL="http://127.0.0.1:1/?X-Plex-Token=good" run --json >/dev/null
+  mode ok; LOG_STDOUT=1 run --all --json >/dev/null
+  grep -q good "$L" && { failn=$((failn+1)); echo "FAIL token appears in log"; } || { pass=$((pass+1)); echo "PASS no token in any log line"; }
+  unset PLEX_LOG_TO
+fi
 
 mode empty
 t "empty library"                  1 'FAIL lib\[TV\]: library empty'

@@ -6,7 +6,11 @@ Run from any container that can reach Plex:
 
 Or from source: `docker build -t plex-check plex-check`, then run `plex-check` instead of the ghcr image. `0.1` follows patch releases; use `0.1.0` to pin exactly, or verify by digest (see Container pipeline).
 
-**Where do I see results?** With the compose example, `docker logs plex-check` is empty by design: the container just sleeps and the check runs as its Docker healthcheck every 5 minutes. `docker ps` shows `starting` until the first check has run, then `healthy`, or `unhealthy` after 2 failed checks in a row (failures in the first 3 minutes are ignored). Latest result: `docker inspect plex-check | jq -r '.[0].State.Health.Log[-1].Output' | jq .`. Run it now and read the FAIL lines: `docker exec plex-check /plex-check.sh --all`. With `PROM_FILE` set, metrics are also in the `promtext` volume and, with the monitoring overlay, in Prometheus. *(untested)*
+**Where do I see results?** With the compose example the container just sleeps and the check runs as its Docker healthcheck every 5 minutes, and each run writes to the container log:
+
+    docker logs --tail 20 plex-check
+
+A passing run is one line (`2026-11-29T14:16:16Z plex-check ok libs=2 checked=10 skipped=1 seed=123 took=1s`); a failing run logs `plex-check FAIL seed=...` followed by every FAIL line. Tokens are redacted. `LOG_STDOUT=0` in `.env` turns this off, and the log is rotated (1 MB x 3 files). **Run a check right now** and read the result on your terminal: `docker exec plex-check /plex-check.sh --all`. `docker ps` shows `starting` until the first check has run, then `healthy`, or `unhealthy` after 2 failed checks in a row (failures in the first 3 minutes are ignored). Latest health result as JSON: `docker inspect plex-check | jq -r '.[0].State.Health.Log[-1].Output' | jq .`. With `PROM_FILE` set, metrics are also in the `promtext` volume and, with the monitoring overlay, in Prometheus. The healthcheck writes to the container log through `/proc/1/fd/1`; that and the log rotation are *(untested in real Docker: if `docker logs` stays empty, use the commands above)*.
 
 Per library it lists, resolves one item, checks the file exists/is readable (`checkFiles=1`), then streams the first 1 KB.
 Each FAIL line names the likely cause (DNS, refused, timeout, bad token, empty library, missing mount, permissions, empty stream). Exit 1 on any failure.
