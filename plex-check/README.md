@@ -126,4 +126,12 @@ Actions are pinned to commit SHAs (Dependabot keeps them current). The image run
 
 ### Releases
 
-`main` only takes squash merges, so the **PR title** becomes the commit message and decides the release. Use a Conventional Commit title (a PR-title check enforces the format): `feat: ...` bumps minor, `fix: ...` bumps patch; `docs:`, `chore:`, `ci:` and `test:` release nothing. While the version is 0.x, breaking changes (`!` or `BREAKING CHANGE`) also bump minor; 1.0.0 only by a manual decision. After the image is scanned, pushed, signed and verified, the pipeline creates the `vX.Y.Z` tag and GitHub release and tags the image `X.Y.Z`, `X.Y` and `latest`. A failed scan creates no tag; a docs-only merge pushes only the `main` and sha image tags. The version rules are in `.releaserc.json`. The package's visibility (public or private) is set in the GitHub UI under the package settings, not by the pipeline. First release: v0.1.0.
+`main` only takes squash merges, so the **PR title** becomes the commit message and decides the version. Use a Conventional Commit title (a PR-title check enforces `type: subject`):
+
+| PR title | Bump | Example (from 0.2.0) |
+|---|---|---|
+| `version: ...` or any `!` / `BREAKING CHANGE` | major | `version: first stable release` -> 1.0.0 |
+| `feat: ...` | minor | `feat: add --photos` -> 0.3.0 |
+| anything else (`fix`, `docs`, `ci`, `chore`, `test`, `refactor`, ...) | patch | `docs: fix typo` -> 0.2.1 |
+
+Major is major, including while the version is 0.x: the first `version:` merge takes 0.x to 1.0.0. Every merge that runs the pipeline releases at least a patch, docs-only changes under `plex-check/` included; changes outside `plex-check/**` and the workflow do not run the pipeline and release nothing. After the image is scanned, pushed, signed and verified, the pipeline creates the `vX.Y.Z` tag and GitHub release and tags the image `X.Y.Z`, `X.Y` and `latest`. A failed scan creates no tag. The rules are in `.releaserc.json`. The package's visibility (public or private) is set in the GitHub UI under the package settings, not by the pipeline.

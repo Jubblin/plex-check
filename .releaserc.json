@@ -5,13 +5,10 @@
     ["@semantic-release/commit-analyzer", {
       "preset": "conventionalcommits",
       "releaseRules": [
-        {"breaking": true, "release": "minor"},
+        {"breaking": true, "release": "major"},
+        {"type": "version", "release": "major"},
         {"type": "feat", "release": "minor"},
-        {"type": "fix", "release": "patch"},
-        {"type": "docs", "release": false},
-        {"type": "chore", "release": false},
-        {"type": "test", "release": false},
-        {"type": "ci", "release": false}
+        {"release": "patch"}
       ]
     }]
   ]
