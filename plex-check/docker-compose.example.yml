@@ -7,10 +7,11 @@ services:
     # ...your existing plex config...
 
   plex-check:
-    build: .
+    # 0.1 follows patch fixes; set PLEX_CHECK_VERSION=0.1.0 to pin. To build from source: docker-compose.build.yml
+    image: ghcr.io/jubblin/plex-check/plex-check:${PLEX_CHECK_VERSION:-0.1}
     container_name: plex-check
     depends_on: [plex]
-    entrypoint: ["sleep", "infinity"]   # healthcheck does the work
+    entrypoint: ["sleep", "infinity"]   # healthcheck does the work; `docker logs` is empty: see README "Where do I see results?"
     environment:
       PLEX_URL: http://plex:32400
       PROM_FILE: /prom/plex_check.prom   # optional: node_exporter textfile metrics
