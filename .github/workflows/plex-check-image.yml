@@ -26,6 +26,8 @@ jobs:
   # Computes the next version from Conventional Commits (squash merge: PR title = commit). No side effects.
   version:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # semantic-release verifies push access even in dry run; nothing is pushed
     outputs:
       release: ${{ steps.v.outputs.new_release_published }}
       version: ${{ steps.v.outputs.new_release_version }}
@@ -168,11 +170,11 @@ jobs:
           output-format: sarif
           output-file: grype.sarif
       - name: upload scan reports
-        if: always() && github.event.pull_request.head.repo.fork != true
+        if: always() && github.event.pull_request.head.repo.fork != true && vars.CODE_SCANNING == 'true'
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with: { sarif_file: trivy.sarif, category: trivy }
       - name: upload grype report
-        if: always() && github.event.pull_request.head.repo.fork != true
+        if: always() && github.event.pull_request.head.repo.fork != true && vars.CODE_SCANNING == 'true'
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with: { sarif_file: grype.sarif, category: grype }
 
