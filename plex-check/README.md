@@ -116,7 +116,7 @@ Use it by digest and verify first:
       --certificate-oidc-issuer https://token.actions.githubusercontent.com \
       --certificate-identity-regexp '^https://github.com/<owner>/<repo>/\.github/workflows/plex-check-image\.yml@'
 
-Actions are pinned to commit SHAs (Dependabot keeps them current). The image runs as a non-root user. One-time setup on GitHub: enable code scanning and set the repository variable `CODE_SCANNING=true` (the SARIF uploads are skipped until then, e.g. on a private repo without code scanning; the scans still run and gate the build), set the package's visibility, and protect `main` and `v*` tags. Accepting a known vulnerability is a reviewed, time-limited exception: see [`docs/vulnerability-exceptions.md`](../docs/vulnerability-exceptions.md). Not run yet: it has never executed on GitHub.
+Actions are pinned to commit SHAs (Dependabot keeps them current). The image runs as a non-root user. One-time setup on GitHub: enable code scanning, set the package's visibility, and protect `main` and `v*` tags. Accepting a known vulnerability is a reviewed, time-limited exception: see [`docs/vulnerability-exceptions.md`](../docs/vulnerability-exceptions.md). Not run yet: it has never executed on GitHub.
 
 ### Releases
 
