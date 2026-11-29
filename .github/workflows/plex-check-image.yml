@@ -53,12 +53,12 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      # A non-conventional squash title would silently mean "no release".
+      # The squash title decides the version bump (version = major, feat = minor, anything else = patch); a malformed title would bump wrongly.
       - name: PR title is a Conventional Commit
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
-          printf '%s\n' "$TITLE" | grep -Eq '^(feat|fix|docs|chore|test|ci|refactor|perf|build|style)(\([^)]+\))?!?: .+' \
+          printf '%s\n' "$TITLE" | grep -Eq '^(version|feat|fix|docs|chore|test|ci|refactor|perf|build|style)(\([^)]+\))?!?: .+' \
             || { echo "PR title must look like 'feat(scope): summary' (got: $TITLE)"; exit 1; }
 
   lint:
