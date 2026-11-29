@@ -2,7 +2,7 @@
 # Checks a Plex server can serve content from each library, and says why not.
 # Usage: plex-check.sh [--all] [--json] [--photos] [--file PATH | --item RATINGKEY]   (PROM_FILE=path also writes Prometheus metrics; SEED=n repeats a sample)   (--all samples SAMPLE items per library, default 5; otherwise 1)
 # Photo libraries are skipped (printed as SKIP) unless --photos or PLEX_INCLUDE_PHOTOS=1.
-# Env: PLEX_URL (default http://plex:32400), PLEX_TOKEN (required), TIMEOUT (default 15s)
+# Env: PLEX_URL (default http://plex:32400), PLEX_TOKEN (required), TIMEOUT (default 15s), LOG_STDOUT=1 (with --json/PROM_FILE: log each run to `docker logs`)
 # Exit: 0 all libraries serve, 1 any failure.
 PLEX_URL=${PLEX_URL:-http://plex:32400}
 TIMEOUT=${TIMEOUT:-15}
@@ -31,6 +31,21 @@ def scopes: [.checks | group_by(.check)[] | {c: .[0].check, f: (map(select(.stat
 + ([scopes[] | "plex_check_scope_samples{scope=\"\(.c | esc)\"} \(.n)"] | join("\n"))
 + "\n# HELP plex_check_scope_failures Sampled items that failed (not the library total).\n# TYPE plex_check_scope_failures gauge\n"
 + ([scopes[] | "plex_check_scope_failures{scope=\"\(.c | esc)\"} \(.f)"] | join("\n"))'
+# LOG_STDOUT=1: one line per run (or the FAIL lines) to the container's stdout, i.e. `docker logs`.
+# PLEX_LOG_TO is only changed by the smoke test; write failures are ignored. Token values are redacted.
+log_run() {
+  ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  {
+    if [ "$rc" = 0 ]; then
+      echo "$js" | jq -r --arg ts "$ts" --argjson d "$d" --argjson sk "$(echo "$out" | grep -c '^SKIP')" \
+        '[.checks[] | select(.check | startswith("lib["))] as $l | "\($ts) plex-check ok libs=\($l | map(.check) | unique | length) checked=\($l | length) skipped=\($sk) seed=\(.seed) took=\($d)s"'
+    else
+      echo "$ts plex-check FAIL seed=$SEED took=${d}s"
+      echo "$out" | grep '^FAIL' | sed "s/^/$ts /"
+    fi
+  } | awk 'BEGIN{t=ENVIRON["PLEX_TOKEN"]} {gsub(/X-Plex-Token=[^& \t]+/,"X-Plex-Token=REDACTED"); while(t!="" && (i=index($0,t))>0) $0=substr($0,1,i-1) "REDACTED" substr($0,i+length(t)); print}' \
+    >> "${PLEX_LOG_TO:-/proc/1/fd/1}" 2>/dev/null || true
+}
 if [ -z "$PLEX_CHILD" ] && { [ $json = 1 ] || [ -n "$PROM_FILE" ]; }; then
   # rerun in text mode and convert its lines
   t0=$(date +%s)
@@ -40,6 +55,7 @@ if [ -z "$PLEX_CHILD" ] && { [ $json = 1 ] || [ -n "$PROM_FILE" ]; }; then
   if [ -n "$PROM_FILE" ]; then  # write-then-rename so the scraper never reads a partial file
     echo "$js" | jq -r --argjson t0 "$t0" --argjson d "$d" "$PROM_JQ" > "$PROM_FILE.tmp" && mv "$PROM_FILE.tmp" "$PROM_FILE" || echo "warn: cannot write $PROM_FILE" >&2
   fi
+  [ "${LOG_STDOUT:-0}" = 1 ] && log_run
   if [ $json = 1 ]; then echo "$js"; else echo "$out"; fi
   exit $rc
 fi

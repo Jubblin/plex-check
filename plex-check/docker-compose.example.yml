@@ -11,11 +11,15 @@ services:
     image: ghcr.io/jubblin/plex-check/plex-check:${PLEX_CHECK_VERSION:-0.1}
     container_name: plex-check
     depends_on: [plex]
-    entrypoint: ["sleep", "infinity"]   # healthcheck does the work; `docker logs` is empty: see README "Where do I see results?"
+    entrypoint: ["sleep", "infinity"]   # healthcheck does the work; see README "Where do I see results?"
     environment:
       PLEX_URL: http://plex:32400
       PROM_FILE: /prom/plex_check.prom   # optional: node_exporter textfile metrics
       PLEX_TOKEN: ${PLEX_TOKEN:?set PLEX_TOKEN in .env}
+      LOG_STDOUT: ${LOG_STDOUT:-1}   # one line per run in `docker logs plex-check`; 0 turns it off
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "3" }   # about 12 lines an hour
     volumes:
       - promtext:/prom   # also mount into node_exporter with --collector.textfile.directory=/prom
     healthcheck:
