@@ -6,6 +6,8 @@ Run from any container that can reach Plex:
 
 Or from source: `docker build -t plex-check plex-check`, then run `plex-check` instead of the ghcr image. `0.1` follows patch releases; use `0.1.0` to pin exactly, or verify by digest (see Container pipeline).
 
+**Where do I see results?** With the compose example, `docker logs plex-check` is empty by design: the container just sleeps and the check runs as its Docker healthcheck every 5 minutes. `docker ps` shows `starting` until the first check has run, then `healthy`, or `unhealthy` after 2 failed checks in a row (failures in the first 3 minutes are ignored). Latest result: `docker inspect plex-check | jq -r '.[0].State.Health.Log[-1].Output' | jq .`. Run it now and read the FAIL lines: `docker exec plex-check /plex-check.sh --all`. With `PROM_FILE` set, metrics are also in the `promtext` volume and, with the monitoring overlay, in Prometheus. *(untested)*
+
 Per library it lists, resolves one item, checks the file exists/is readable (`checkFiles=1`), then streams the first 1 KB.
 Each FAIL line names the likely cause (DNS, refused, timeout, bad token, empty library, missing mount, permissions, empty stream). Exit 1 on any failure.
 
