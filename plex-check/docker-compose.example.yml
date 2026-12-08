@@ -2,7 +2,7 @@
 # Latest result as JSON: docker inspect plex-check | jq -r '.[0].State.Health.Log[-1].Output' | jq .
 services:
   plex:
-    image: lscr.io/linuxserver/plex@sha256:31e4c2de666cd130bc389133b6c63af08912559d992370e52822f8f229185aef
+    image: lscr.io/linuxserver/plex@sha256:45555824a9d1559dea24d68a41fa2feed4dfccd584a87314530add33585451ea
     container_name: plex   # the autoheal service below restarts this name
     # ...your existing plex config...
 
