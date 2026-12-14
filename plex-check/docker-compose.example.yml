@@ -33,7 +33,7 @@ services:
   # it restarts the unhealthy container itself, which here is plex-check, not Plex.)
   # Talks to Docker through docker-proxy (below) instead of the raw socket.
   plex-autoheal:
-    image: docker:cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25
+    image: docker:cli@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08
     profiles: [autoheal]   # opt-in: docker compose --profile autoheal up -d
     restart: unless-stopped
     depends_on: [plex-check, docker-proxy]
